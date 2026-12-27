@@ -7,6 +7,11 @@ import gamepadSvg from 'pixelarticons/svg/gamepad.svg?raw';
 import heartSvg from 'pixelarticons/svg/heart.svg?raw';
 import musicSvg from 'pixelarticons/svg/music.svg?raw';
 import moonSvg from 'pixelarticons/svg/moon.svg?raw';
+import laptopSvg from 'pixelarticons/svg/laptop.svg?raw';
+import headphoneSvg from 'pixelarticons/svg/headphone.svg?raw';
+import micSvg from 'pixelarticons/svg/mic.svg?raw';
+import bookOpenSvg from 'pixelarticons/svg/book-open.svg?raw';
+import sofaSvg from 'pixelarticons/svg/sofa.svg?raw';
 import {
   FURNITURE,
   GRID_COLS,
@@ -32,6 +37,7 @@ import {
 import {
   ACTIVITY_META,
   REACTION_META,
+  type ActivityCategory,
   type Direction,
   type FloatingReaction,
   type GridPos,
@@ -52,6 +58,69 @@ const PARTICLE_SVG: Record<ParticleKind, { raw: string; color: string }> = {
   music: { raw: musicSvg, color: '#2c7a2c' },
   afk: { raw: moonSvg, color: '#5a5248' },
 };
+
+const ACTIVITY_THOUGHT_SVG: Record<ActivityCategory, { raw: string; color: string }> = {
+  coding: { raw: laptopSvg, color: ACTIVITY_META.coding.color },
+  gaming: { raw: gamepadSvg, color: ACTIVITY_META.gaming.color },
+  music: { raw: headphoneSvg, color: ACTIVITY_META.music.color },
+  meeting: { raw: micSvg, color: ACTIVITY_META.meeting.color },
+  studying: { raw: bookOpenSvg, color: ACTIVITY_META.studying.color },
+  eating: { raw: coffeeSvg, color: ACTIVITY_META.eating.color },
+  chill: { raw: sofaSvg, color: ACTIVITY_META.chill.color },
+  afk: { raw: moonSvg, color: ACTIVITY_META.afk.color },
+};
+
+/**
+ * Renders a 16-bit pixel thought-cloud bubble (18x20 native pixels) containing
+ * the activity's pixelarticons icon, with two tiny trailing thought dots underneath.
+ */
+function rasterizeThoughtBubble(raw: string, color: string): Promise<Texture> {
+  return new Promise((resolve) => {
+    const colored = raw.replaceAll('currentColor', color);
+    const img = new Image();
+    img.onload = () => {
+      const W = 18;
+      const H = 20;
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d')!;
+      ctx.imageSmoothingEnabled = false;
+
+      const px = (x: number, y: number, w: number, h: number, c: string) => {
+        ctx.fillStyle = c;
+        ctx.fillRect(x, y, w, h);
+      };
+
+      // Pixel cloud silhouette outline (#3b1e0e)
+      px(4, 0, 10, 1, '#3b1e0e');
+      px(2, 1, 14, 1, '#3b1e0e');
+      px(1, 2, 16, 10, '#3b1e0e');
+      px(2, 12, 14, 1, '#3b1e0e');
+      px(4, 13, 10, 1, '#3b1e0e');
+
+      // Warm cream cloud interior (#fffdf5 + subtle bottom shade)
+      px(4, 1, 10, 12, '#fffdf5');
+      px(2, 2, 14, 10, '#fffdf5');
+      px(3, 11, 12, 1, '#eeddb8');
+      px(4, 12, 10, 1, '#eeddb8');
+
+      // Trailing thought dots leading down to character head
+      px(6, 15, 3, 3, '#3b1e0e');
+      px(7, 16, 1, 1, '#fffdf5');
+      px(4, 18, 2, 2, '#3b1e0e');
+
+      // Crisp 10x10 pixelarticons activity icon centered inside cloud
+      ctx.drawImage(img, 4, 2, 10, 10);
+
+      const tex = Texture.from(canvas);
+      tex.source.scaleMode = 'nearest';
+      resolve(tex);
+    };
+    img.onerror = () => resolve(Texture.EMPTY);
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(colored)}`;
+  });
+}
 
 function rasterizePixelIcon(raw: string, color: string): Promise<Texture> {
   return new Promise((resolve) => {
@@ -99,6 +168,9 @@ interface AvatarEntity {
   bubbleText: Text;
   bubbleBg: Graphics;
   lastSpeechText: string;
+  thoughtSprite: Sprite;
+  thoughtActivity: ActivityCategory;
+  thoughtPhase: number;
   pokeShake: number;
 }
 
@@ -126,6 +198,7 @@ export class HouseEngine {
   private entities = new Map<string, AvatarEntity>();
   private particles: FloatingParticle[] = [];
   private particleTextures = new Map<ParticleKind, Texture>();
+  private thoughtTextures = new Map<ActivityCategory, Texture>();
   private blocked = buildBlockedSet();
   private time = 0;
 
@@ -206,10 +279,11 @@ export class HouseEngine {
       }
     }
 
-    // Preload crisp 16-bit pixelarticons textures for reactions & ambient particles
+    // Preload crisp 16-bit pixelarticons textures for reactions, ambient particles & thought bubbles
     const kinds = Object.keys(PARTICLE_SVG) as ParticleKind[];
-    await Promise.all(
-      kinds.map(async (k) => {
+    const actKinds = Object.keys(ACTIVITY_THOUGHT_SVG) as ActivityCategory[];
+    await Promise.all([
+      ...kinds.map(async (k) => {
         const tex = await rasterizePixelIcon(PARTICLE_SVG[k].raw, PARTICLE_SVG[k].color);
         if (!this.destroyed) {
           this.particleTextures.set(k, tex);
@@ -217,7 +291,18 @@ export class HouseEngine {
           tex.destroy(true);
         }
       }),
-    );
+      ...actKinds.map(async (act) => {
+        const tex = await rasterizeThoughtBubble(
+          ACTIVITY_THOUGHT_SVG[act].raw,
+          ACTIVITY_THOUGHT_SVG[act].color,
+        );
+        if (!this.destroyed) {
+          this.thoughtTextures.set(act, tex);
+        } else {
+          tex.destroy(true);
+        }
+      }),
+    ]);
 
     if (this.destroyed) return;
 
@@ -285,7 +370,9 @@ export class HouseEngine {
       const targetFacing: Direction = seat?.facing ?? 'down';
       const targetPose: SeatPose = m.targetPos
         ? 'stand'
-        : seat?.pose ?? (m.activity === 'afk' ? 'sleep' : 'stand');
+        : seat?.pose === 'gaming' && m.activity === 'coding'
+          ? 'typing'
+          : seat?.pose ?? (m.activity === 'afk' ? 'sleep' : 'stand');
 
       let entity = this.entities.get(m.id);
       if (!entity) {
@@ -322,6 +409,12 @@ export class HouseEngine {
         entity.statusDot.fill({ color: parseInt(ACTIVITY_META[m.activity].color.replace('#', ''), 16) });
         entity.statusDot.stroke({ color: 0x1a120f, width: 0.7 });
         entity.tag.text = m.name;
+
+        if (entity.thoughtActivity !== m.activity) {
+          entity.thoughtActivity = m.activity;
+          const tex = this.thoughtTextures.get(m.activity);
+          if (tex) entity.thoughtSprite.texture = tex;
+        }
       }
     }
 
@@ -329,8 +422,10 @@ export class HouseEngine {
       if (!aliveIds.has(id)) {
         this.depthLayer.removeChild(ent.container);
         this.overlayLayer.removeChild(ent.bubbleContainer);
+        this.overlayLayer.removeChild(ent.thoughtSprite);
         ent.container.destroy({ children: true });
         ent.bubbleContainer.destroy({ children: true });
+        ent.thoughtSprite.destroy();
         this.entities.delete(id);
       }
     }
@@ -428,6 +523,12 @@ export class HouseEngine {
     bubbleContainer.visible = false;
     this.overlayLayer.addChild(bubbleContainer);
 
+    const thoughtTex = this.thoughtTextures.get(member.activity) ?? Texture.EMPTY;
+    const thoughtSprite = new Sprite(thoughtTex);
+    thoughtSprite.anchor.set(0.5, 1);
+    thoughtSprite.scale.set(0.85);
+    this.overlayLayer.addChild(thoughtSprite);
+
     return {
       id: member.id,
       member,
@@ -447,6 +548,9 @@ export class HouseEngine {
       bubbleText,
       bubbleBg,
       lastSpeechText: '',
+      thoughtSprite,
+      thoughtActivity: member.activity,
+      thoughtPhase: Math.random() * Math.PI * 2,
       pokeShake: 0,
     };
   }
@@ -542,7 +646,8 @@ export class HouseEngine {
       ent.container.position.set(Math.round(worldPos.x + shakeX), Math.round(worldPos.y));
 
       const speech = ent.member.speech;
-      if (speech && speech.expiresAt > now) {
+      const isSpeaking = !!(speech && speech.expiresAt > now);
+      if (isSpeaking && speech) {
         ent.bubbleContainer.visible = true;
         ent.bubbleContainer.position.set(worldPos.x + shakeX, worldPos.y - 31);
         if (ent.lastSpeechText !== speech.text) {
@@ -564,6 +669,20 @@ export class HouseEngine {
         ent.bubbleContainer.alpha = remaining < 1 ? Math.max(0, remaining) : 1;
       } else {
         ent.bubbleContainer.visible = false;
+      }
+
+      // Floating activity thought bubble above the character's head (hides temporarily while speaking)
+      if (!isSpeaking) {
+        const tex = this.thoughtTextures.get(ent.member.activity);
+        if (tex && ent.thoughtSprite.texture !== tex) {
+          ent.thoughtSprite.texture = tex;
+        }
+        const bob = Math.sin(this.time * 2.6 + ent.thoughtPhase) * 1.1;
+        const offsetY = ent.tag.visible ? 31 : 25;
+        ent.thoughtSprite.visible = true;
+        ent.thoughtSprite.position.set(Math.round(worldPos.x + shakeX + 3), Math.round(worldPos.y - offsetY + bob));
+      } else {
+        ent.thoughtSprite.visible = false;
       }
 
       ent.tag.visible = this.expanded || ent.id === this.selectedId || !!ent.member.isSelf;
@@ -612,6 +731,8 @@ export class HouseEngine {
     this.particles = [];
     for (const tex of this.particleTextures.values()) tex.destroy(true);
     this.particleTextures.clear();
+    for (const tex of this.thoughtTextures.values()) tex.destroy(true);
+    this.thoughtTextures.clear();
     clearAvatarTextureCache();
     try {
       this.app.destroy(true, { children: true });

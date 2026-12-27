@@ -73,8 +73,7 @@ export const FURNITURE: FurnitureItem[] = [
   { id: 'lan_chair_10', kind: 'lan_chair', x: 5, y: 5, facing: 'up', walkable: true },
 ];
 
-const NON_GAMING: ActivityCategory[] = [
-  'coding',
+const OTHER_ACTIVITIES: ActivityCategory[] = [
   'music',
   'meeting',
   'studying',
@@ -84,33 +83,33 @@ const NON_GAMING: ActivityCategory[] = [
 ];
 
 /**
- * 10 dedicated LAN Party gaming seats + 10 open floor spots on the right side
- * so non-gaming friends stay in the open area and gaming friends gather at the LAN desks.
+ * 10 dedicated LAN Party PC seats (used for both 'gaming' and 'coding')
+ * + 10 open floor spots on the right side for other activities.
  */
 export const SEAT_SLOTS: SeatSlot[] = [
-  // 10 LAN Party gaming seats (prioritized for 'gaming')
-  { id: 'lan_1', pos: { x: 3, y: 2 }, facing: 'up', pose: 'gaming', primary: ['gaming'], priority: 1 },
-  { id: 'lan_2', pos: { x: 2, y: 2 }, facing: 'up', pose: 'gaming', primary: ['gaming'], priority: 1 },
-  { id: 'lan_3', pos: { x: 4, y: 2 }, facing: 'up', pose: 'gaming', primary: ['gaming'], priority: 1 },
-  { id: 'lan_4', pos: { x: 1, y: 2 }, facing: 'up', pose: 'gaming', primary: ['gaming'], priority: 1 },
-  { id: 'lan_5', pos: { x: 5, y: 2 }, facing: 'up', pose: 'gaming', primary: ['gaming'], priority: 1 },
-  { id: 'lan_6', pos: { x: 3, y: 5 }, facing: 'up', pose: 'gaming', primary: ['gaming'], priority: 2 },
-  { id: 'lan_7', pos: { x: 2, y: 5 }, facing: 'up', pose: 'gaming', primary: ['gaming'], priority: 2 },
-  { id: 'lan_8', pos: { x: 4, y: 5 }, facing: 'up', pose: 'gaming', primary: ['gaming'], priority: 2 },
-  { id: 'lan_9', pos: { x: 1, y: 5 }, facing: 'up', pose: 'gaming', primary: ['gaming'], priority: 2 },
-  { id: 'lan_10', pos: { x: 5, y: 5 }, facing: 'up', pose: 'gaming', primary: ['gaming'], priority: 2 },
+  // 10 LAN Party PC seats (prioritized for 'gaming' and 'coding')
+  { id: 'lan_1', pos: { x: 3, y: 2 }, facing: 'up', pose: 'gaming', primary: ['gaming', 'coding'], priority: 1 },
+  { id: 'lan_2', pos: { x: 2, y: 2 }, facing: 'up', pose: 'gaming', primary: ['gaming', 'coding'], priority: 1 },
+  { id: 'lan_3', pos: { x: 4, y: 2 }, facing: 'up', pose: 'gaming', primary: ['gaming', 'coding'], priority: 1 },
+  { id: 'lan_4', pos: { x: 1, y: 2 }, facing: 'up', pose: 'gaming', primary: ['gaming', 'coding'], priority: 1 },
+  { id: 'lan_5', pos: { x: 5, y: 2 }, facing: 'up', pose: 'gaming', primary: ['gaming', 'coding'], priority: 1 },
+  { id: 'lan_6', pos: { x: 3, y: 5 }, facing: 'up', pose: 'gaming', primary: ['gaming', 'coding'], priority: 2 },
+  { id: 'lan_7', pos: { x: 2, y: 5 }, facing: 'up', pose: 'gaming', primary: ['gaming', 'coding'], priority: 2 },
+  { id: 'lan_8', pos: { x: 4, y: 5 }, facing: 'up', pose: 'gaming', primary: ['gaming', 'coding'], priority: 2 },
+  { id: 'lan_9', pos: { x: 1, y: 5 }, facing: 'up', pose: 'gaming', primary: ['gaming', 'coding'], priority: 2 },
+  { id: 'lan_10', pos: { x: 5, y: 5 }, facing: 'up', pose: 'gaming', primary: ['gaming', 'coding'], priority: 2 },
 
   // General room standing spots on the right half (until we add more activity zones)
-  { id: 'spot_1', pos: { x: 9, y: 4 }, facing: 'down', pose: 'stand', primary: NON_GAMING, priority: 1 },
-  { id: 'spot_2', pos: { x: 11, y: 4 }, facing: 'down', pose: 'stand', primary: NON_GAMING, priority: 1 },
-  { id: 'spot_3', pos: { x: 10, y: 5 }, facing: 'down', pose: 'stand', primary: NON_GAMING, priority: 1 },
-  { id: 'spot_4', pos: { x: 8, y: 5 }, facing: 'down', pose: 'stand', primary: NON_GAMING, priority: 1 },
-  { id: 'spot_5', pos: { x: 12, y: 5 }, facing: 'left', pose: 'stand', primary: NON_GAMING, priority: 2 },
-  { id: 'spot_6', pos: { x: 9, y: 2 }, facing: 'down', pose: 'stand', primary: NON_GAMING, priority: 2 },
-  { id: 'spot_7', pos: { x: 11, y: 2 }, facing: 'down', pose: 'stand', primary: NON_GAMING, priority: 2 },
-  { id: 'spot_8', pos: { x: 8, y: 7 }, facing: 'up', pose: 'stand', primary: NON_GAMING, priority: 2 },
-  { id: 'spot_9', pos: { x: 10, y: 7 }, facing: 'up', pose: 'stand', primary: NON_GAMING, priority: 3 },
-  { id: 'spot_10', pos: { x: 12, y: 7 }, facing: 'left', pose: 'stand', primary: NON_GAMING, priority: 3 },
+  { id: 'spot_1', pos: { x: 9, y: 4 }, facing: 'down', pose: 'stand', primary: OTHER_ACTIVITIES, priority: 1 },
+  { id: 'spot_2', pos: { x: 11, y: 4 }, facing: 'down', pose: 'stand', primary: OTHER_ACTIVITIES, priority: 1 },
+  { id: 'spot_3', pos: { x: 10, y: 5 }, facing: 'down', pose: 'stand', primary: OTHER_ACTIVITIES, priority: 1 },
+  { id: 'spot_4', pos: { x: 8, y: 5 }, facing: 'down', pose: 'stand', primary: OTHER_ACTIVITIES, priority: 1 },
+  { id: 'spot_5', pos: { x: 12, y: 5 }, facing: 'left', pose: 'stand', primary: OTHER_ACTIVITIES, priority: 2 },
+  { id: 'spot_6', pos: { x: 9, y: 2 }, facing: 'down', pose: 'stand', primary: OTHER_ACTIVITIES, priority: 2 },
+  { id: 'spot_7', pos: { x: 11, y: 2 }, facing: 'down', pose: 'stand', primary: OTHER_ACTIVITIES, priority: 2 },
+  { id: 'spot_8', pos: { x: 8, y: 7 }, facing: 'up', pose: 'stand', primary: OTHER_ACTIVITIES, priority: 2 },
+  { id: 'spot_9', pos: { x: 10, y: 7 }, facing: 'up', pose: 'stand', primary: OTHER_ACTIVITIES, priority: 3 },
+  { id: 'spot_10', pos: { x: 12, y: 7 }, facing: 'left', pose: 'stand', primary: OTHER_ACTIVITIES, priority: 3 },
 ];
 
 export function buildBlockedSet(): Set<string> {
