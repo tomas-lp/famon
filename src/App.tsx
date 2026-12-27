@@ -95,6 +95,7 @@ export default function App() {
   const [realtimeConnected, setRealtimeConnected] = useState(false);
 
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
+  const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
 
@@ -375,24 +376,30 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && settings.expanded) {
-        void handleToggleExpand(false);
+      if (e.key === 'Escape') {
+        if (statusMenuOpen) {
+          setStatusMenuOpen(false);
+        } else if (settings.expanded) {
+          void handleToggleExpand(false);
+        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [settings.expanded, handleToggleExpand]);
+  }, [settings.expanded, statusMenuOpen, handleToggleExpand]);
 
   const handleSelectActivity = (cat: ActivityCategory) => {
-    if (cat === selfActivity && selfManual) {
-      setSelfManual(false);
-      return;
-    }
     setSelfActivity(cat);
     setSelfManual(true);
     setSelfDetail(ACTIVITY_META[cat].label);
     setSelfSince(Date.now());
     setSelfTargetPos(undefined);
+    setStatusMenuOpen(false);
+  };
+
+  const handleResetAutoActivity = () => {
+    setSelfManual(false);
+    setStatusMenuOpen(false);
   };
 
   const handleSendChat = (text: string) => {
@@ -537,29 +544,81 @@ export default function App() {
   }
 
   // ── EXPANDED HANGOUT WINDOW ──
+  const currentActivityMeta = ACTIVITY_META[selfActivity];
+
   return (
     <div className="w-full h-full p-2">
       <div className="w-full h-full sdv-window p-[7px] flex flex-col overflow-hidden">
         <header
           onPointerDown={(e) => {
-            if ((e.target as HTMLElement).closest('button')) return;
+            if ((e.target as HTMLElement).closest('button, [data-no-drag]')) return;
             void startWindowDrag();
           }}
-          className="h-12 px-4 sdv-header flex items-center justify-between shrink-0 cursor-move"
+          className="h-12 px-4 sdv-header flex items-center justify-between shrink-0 cursor-move relative z-20"
         >
           <div className="flex items-center gap-3">
             <span className="font-pixel text-sm text-[#fff8e6] tracking-widest [text-shadow:2px_2px_0_#3b1e0e]">
               FAMON
             </span>
-            <span className="text-xs font-bold px-2 py-0.5 bg-[#fff4d8] text-[#2c5c19] border-2 border-[#3b1e0e] rounded-[3px] flex items-center gap-1.5">
-              <span className="w-2 h-2 bg-[#5b9e38] border border-[#264215]" />
-              {onlineCount} en sala
-            </span>
-            {selfManual && (
-              <span className="text-xs font-bold text-[#6e3f1d] bg-[#ffe8a3] border-2 border-[#3b1e0e] rounded-[3px] px-2 py-0.5">
-                Manual
-              </span>
-            )}
+
+            {/* Status dropdown in title bar */}
+            <div className="relative" data-no-drag>
+              <button
+                type="button"
+                onClick={() => setStatusMenuOpen((o) => !o)}
+                className="h-8 px-2.5 sdv-btn text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                title="Cambiar estado"
+              >
+                <span>{currentActivityMeta.emoji}</span>
+                <span>{currentActivityMeta.short}</span>
+                {selfManual && (
+                  <span className="text-[9px] text-[#8a4b12] font-normal">(manual)</span>
+                )}
+                <span className="text-[9px] ml-0.5 text-[#6e3f1d]">▼</span>
+              </button>
+
+              {statusMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setStatusMenuOpen(false)}
+                  />
+                  <div className="absolute left-0 mt-1.5 w-48 sdv-card p-1.5 z-40 space-y-1 shadow-lg">
+                    {(Object.keys(ACTIVITY_META) as ActivityCategory[]).map((cat) => {
+                      const meta = ACTIVITY_META[cat];
+                      const active = selfActivity === cat;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => handleSelectActivity(cat)}
+                          className={`w-full px-2 py-1 text-left text-xs font-bold flex items-center justify-between gap-2 cursor-pointer ${
+                            active
+                              ? 'sdv-card-active text-[#3b1e0e]'
+                              : 'hover:bg-[#f2dfb4] text-[#5c3116] rounded-[2px]'
+                          }`}
+                        >
+                          <span className="flex items-center gap-1.5 truncate">
+                            <span>{meta.emoji}</span>
+                            <span className="truncate">{meta.label}</span>
+                          </span>
+                          {active && <span className="font-pixel text-[8px] text-[#3b1e0e]">●</span>}
+                        </button>
+                      );
+                    })}
+                    {selfManual && (
+                      <button
+                        type="button"
+                        onClick={handleResetAutoActivity}
+                        className="w-full mt-1 pt-1.5 border-t-2 border-[#d4ae72] px-2 py-1 text-left text-[11px] font-bold text-[#2c5c19] hover:bg-[#e7f5d9] rounded-[2px] cursor-pointer"
+                      >
+                        ↺ Volver a automático
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -612,32 +671,6 @@ export default function App() {
                 onTileClick={(pos) => setSelfTargetPos(pos)}
                 onExpandWidget={() => {}}
               />
-              <div className="absolute top-2.5 left-2.5 px-2.5 py-0.5 sdv-card text-xs text-[#6e3f1d] pointer-events-none">
-                Click en el piso para caminar
-              </div>
-            </div>
-
-            <div className="px-3 py-2 border-t-[3px] border-[#3b1e0e] bg-[#dfbc7e] flex items-center gap-1.5 overflow-x-auto">
-              <span className="font-pixel text-[8px] text-[#5c3116] mr-1 shrink-0">
-                ESTADO:
-              </span>
-              {(Object.keys(ACTIVITY_META) as ActivityCategory[]).map((cat) => {
-                const meta = ACTIVITY_META[cat];
-                const active = selfActivity === cat;
-                return (
-                  <button
-                    key={cat}
-                    onClick={() => handleSelectActivity(cat)}
-                    className={`px-2 py-1 text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer ${
-                      active ? 'sdv-card-active text-[#3b1e0e]' : 'sdv-btn text-[#5c3116]'
-                    }`}
-                    title={meta.label}
-                  >
-                    <span>{meta.emoji}</span>
-                    <span>{meta.short}</span>
-                  </button>
-                );
-              })}
             </div>
           </div>
 
