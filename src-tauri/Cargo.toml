@@ -1,0 +1,25 @@
+[package]
+name = "famon"
+version = "0.1.0"
+description = "famon — Virtual isometric Habbo-style desktop hangout for friends"
+authors = ["tomas-lp"]
+license = "MIT"
+repository = ""
+edition = "2024"
+rust-version = "1.92"
+
+[lib]
+name = "famon_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", features = [] }
+
+[dependencies]
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+log = "0.4"
+tauri = { version = "2.13.1", features = ["tray-icon", "image-png", "macos-private-api"] }
+tauri-plugin-log = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-opener = "2"
