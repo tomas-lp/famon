@@ -8,26 +8,23 @@ use std::time::Duration;
 use tauri::{
     menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewWindow,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewWindow, WindowEvent,
 };
 
 const COMPACT_WIDTH: f64 = 440.0;
 const COMPACT_HEIGHT: f64 = 340.0;
+const LOGIN_WIDTH: f64 = 420.0;
+const LOGIN_HEIGHT: f64 = 500.0;
 const EXPANDED_WIDTH: f64 = 1020.0;
 const EXPANDED_HEIGHT: f64 = 660.0;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HouseHitbox {
-    /// Center X of the isometric floor diamond in logical window px
     pub cx: f64,
-    /// Center Y of the isometric floor diamond in logical window px
     pub cy: f64,
-    /// Half-width of the diamond
     pub rx: f64,
-    /// Half-height of the diamond
     pub ry: f64,
-    /// Height of the back walls rising above the diamond center
     pub wall_height: f64,
 }
 
@@ -52,48 +49,58 @@ pub struct WindowSettings {
     pub click_through_enabled: bool,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct CachedWinGeometry {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    scale: f64,
+}
+
 struct SharedState {
     expanded: bool,
+    login_mode: bool,
     always_on_top: bool,
     privacy_paused: bool,
     click_through_enabled: bool,
     is_ignoring_cursor: bool,
     hitbox: HouseHitbox,
+    cached_geom: Option<CachedWinGeometry>,
+    cached_activity: Option<SystemActivity>,
 }
 
 impl Default for SharedState {
     fn default() -> Self {
         Self {
             expanded: false,
+            login_mode: true,
             always_on_top: true,
             privacy_paused: false,
             click_through_enabled: true,
             is_ignoring_cursor: false,
             hitbox: HouseHitbox::default(),
+            cached_geom: None,
+            cached_activity: None,
         }
     }
 }
 
 type AppState = Arc<Mutex<SharedState>>;
 
-/// Check if point (x, y) in logical window coordinates is inside the
-/// isometric house silhouette (floor diamond + rising walls hexagon).
 fn point_in_house(x: f64, y: f64, hb: HouseHitbox) -> bool {
     let margin = 10.0;
     let dx = (x - hb.cx).abs();
     let dy = y - hb.cy;
 
-    // Floor diamond check
     let rx = hb.rx + margin;
     let ry = hb.ry + margin;
     if (dx / rx) + (dy.abs() / ry) <= 1.0 {
         return true;
     }
 
-    // Back wall hexagon rising up from the upper half of the diamond
     let top_y = hb.cy - hb.wall_height - margin;
     if y >= top_y && y <= hb.cy && dx <= rx {
-        // Sloped roofline matching isometric back walls
         let max_rise = hb.wall_height + hb.ry * (1.0 - (dx / rx).min(1.0)) + margin;
         if (hb.cy - y) <= max_rise {
             return true;
@@ -103,18 +110,38 @@ fn point_in_house(x: f64, y: f64, hb: HouseHitbox) -> bool {
     false
 }
 
-fn apply_window_mode(window: &WebviewWindow, expanded: bool, always_on_top: bool) {
+fn refresh_cached_geom(window: &WebviewWindow, state: &AppState) {
+    if let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) {
+        let scale = window.scale_factor().unwrap_or(1.0);
+        state.lock().unwrap().cached_geom = Some(CachedWinGeometry {
+            x: pos.x as f64,
+            y: pos.y as f64,
+            w: size.width as f64,
+            h: size.height as f64,
+            scale,
+        });
+    }
+}
+
+fn apply_window_mode(
+    window: &WebviewWindow,
+    state: &AppState,
+    expanded: bool,
+    login_mode: bool,
+    always_on_top: bool,
+) {
     let prev_pos = window.outer_position().ok();
     let prev_size = window.outer_size().ok();
     let scale = window.scale_factor().unwrap_or(1.0);
 
-    let (target_w, target_h) = if expanded {
+    let (target_w, target_h) = if login_mode {
+        (LOGIN_WIDTH, LOGIN_HEIGHT)
+    } else if expanded {
         (EXPANDED_WIDTH, EXPANDED_HEIGHT)
     } else {
         (COMPACT_WIDTH, COMPACT_HEIGHT)
     };
 
-    // Keep the center anchored when toggling size, clamped inside the current monitor
     if let (Some(pos), Some(size)) = (prev_pos, prev_size) {
         let cx = (pos.x as f64) / scale + (size.width as f64) / (2.0 * scale);
         let cy = (pos.y as f64) / scale + (size.height as f64) / (2.0 * scale);
@@ -139,7 +166,7 @@ fn apply_window_mode(window: &WebviewWindow, expanded: bool, always_on_top: bool
         let _ = window.set_size(LogicalSize::new(target_w, target_h));
     }
 
-    if expanded {
+    if login_mode || expanded {
         let _ = window.set_ignore_cursor_events(false);
         let _ = window.set_always_on_top(always_on_top);
         let _ = window.set_always_on_bottom(false);
@@ -149,19 +176,52 @@ fn apply_window_mode(window: &WebviewWindow, expanded: bool, always_on_top: bool
         let _ = window.set_always_on_top(always_on_top);
         let _ = window.set_always_on_bottom(!always_on_top);
     }
+
+    refresh_cached_geom(window, state);
 }
 
+/// Polls system activity strictly on a dedicated background thread (never on the UI thread!),
+/// caches the result, and emits an event to the frontend only when something actually changes.
+fn spawn_activity_poller(app: AppHandle, state: AppState) {
+    thread::spawn(move || {
+        // Brief delay on boot so window renders smoothly first
+        thread::sleep(Duration::from_secs(2));
+        loop {
+            let paused = state.lock().unwrap().privacy_paused;
+            if !paused {
+                let detected = detect_system_activity();
+                let changed = {
+                    let mut s = state.lock().unwrap();
+                    let is_diff = s.cached_activity.as_ref() != Some(&detected);
+                    if is_diff {
+                        s.cached_activity = Some(detected.clone());
+                    }
+                    is_diff
+                };
+                if changed {
+                    let _ = app.emit("famon://activity-changed", &detected);
+                }
+            }
+            thread::sleep(Duration::from_secs(8));
+        }
+    });
+}
+
+/// Lightweight cursor hit-tester using cached window geometry (updated via WindowEvent)
+/// so we avoid spamming synchronous AppKit geometry queries onto the macOS main thread.
 fn spawn_cursor_hit_tester(app: AppHandle, state: AppState) {
     thread::spawn(move || loop {
-        thread::sleep(Duration::from_millis(60));
+        thread::sleep(Duration::from_millis(90));
 
-        let (expanded, click_through, currently_ignoring, hitbox) = {
+        let (expanded, login_mode, click_through, currently_ignoring, hitbox, cached_geom) = {
             let s = state.lock().unwrap();
             (
                 s.expanded,
+                s.login_mode,
                 s.click_through_enabled,
                 s.is_ignoring_cursor,
                 s.hitbox,
+                s.cached_geom,
             )
         };
 
@@ -169,8 +229,7 @@ fn spawn_cursor_hit_tester(app: AppHandle, state: AppState) {
             continue;
         };
 
-        // When expanded or click-through disabled, always receive cursor events
-        if expanded || !click_through {
+        if login_mode || expanded || !click_through {
             if currently_ignoring {
                 let _ = window.set_ignore_cursor_events(false);
                 state.lock().unwrap().is_ignoring_cursor = false;
@@ -178,19 +237,22 @@ fn spawn_cursor_hit_tester(app: AppHandle, state: AppState) {
             continue;
         }
 
-        let (Ok(cursor), Ok(win_pos), Ok(win_size)) = (
-            window.cursor_position(),
-            window.outer_position(),
-            window.outer_size(),
-        ) else {
+        let geom = match cached_geom {
+            Some(g) => g,
+            None => {
+                refresh_cached_geom(&window, &state);
+                continue;
+            }
+        };
+
+        let Ok(cursor) = window.cursor_position() else {
             continue;
         };
 
-        let scale = window.scale_factor().unwrap_or(1.0);
-        let local_x = (cursor.x - win_pos.x as f64) / scale;
-        let local_y = (cursor.y - win_pos.y as f64) / scale;
-        let w = win_size.width as f64 / scale;
-        let h = win_size.height as f64 / scale;
+        let local_x = (cursor.x - geom.x) / geom.scale;
+        let local_y = (cursor.y - geom.y) / geom.scale;
+        let w = geom.w / geom.scale;
+        let h = geom.h / geom.scale;
 
         let should_ignore = if local_x < 0.0 || local_y < 0.0 || local_x > w || local_y > h {
             false
@@ -206,23 +268,52 @@ fn spawn_cursor_hit_tester(app: AppHandle, state: AppState) {
 }
 
 #[tauri::command]
+fn set_login_mode(app: AppHandle, state: tauri::State<'_, AppState>, login_mode: bool) -> WindowSettings {
+    let (settings, is_login) = {
+        let mut s = state.lock().unwrap();
+        s.login_mode = login_mode;
+        if login_mode {
+            s.expanded = false;
+            s.is_ignoring_cursor = false;
+        }
+        (
+            WindowSettings {
+                expanded: s.expanded,
+                always_on_top: s.always_on_top,
+                privacy_paused: s.privacy_paused,
+                click_through_enabled: s.click_through_enabled,
+            },
+            s.login_mode,
+        )
+    };
+
+    if let Some(window) = app.get_webview_window("main") {
+        apply_window_mode(&window, state.inner(), settings.expanded, is_login, settings.always_on_top);
+    }
+    settings
+}
+
+#[tauri::command]
 fn set_expanded(app: AppHandle, state: tauri::State<'_, AppState>, expanded: bool) -> WindowSettings {
-    let settings = {
+    let (settings, login_mode) = {
         let mut s = state.lock().unwrap();
         s.expanded = expanded;
         if expanded {
             s.is_ignoring_cursor = false;
         }
-        WindowSettings {
-            expanded: s.expanded,
-            always_on_top: s.always_on_top,
-            privacy_paused: s.privacy_paused,
-            click_through_enabled: s.click_through_enabled,
-        }
+        (
+            WindowSettings {
+                expanded: s.expanded,
+                always_on_top: s.always_on_top,
+                privacy_paused: s.privacy_paused,
+                click_through_enabled: s.click_through_enabled,
+            },
+            s.login_mode,
+        )
     };
 
     if let Some(window) = app.get_webview_window("main") {
-        apply_window_mode(&window, settings.expanded, settings.always_on_top);
+        apply_window_mode(&window, state.inner(), settings.expanded, login_mode, settings.always_on_top);
     }
     let _ = app.emit("famon://settings-changed", &settings);
     settings
@@ -234,20 +325,23 @@ fn set_always_on_top(
     state: tauri::State<'_, AppState>,
     on_top: bool,
 ) -> WindowSettings {
-    let settings = {
+    let (settings, login_mode) = {
         let mut s = state.lock().unwrap();
         s.always_on_top = on_top;
-        WindowSettings {
-            expanded: s.expanded,
-            always_on_top: s.always_on_top,
-            privacy_paused: s.privacy_paused,
-            click_through_enabled: s.click_through_enabled,
-        }
+        (
+            WindowSettings {
+                expanded: s.expanded,
+                always_on_top: s.always_on_top,
+                privacy_paused: s.privacy_paused,
+                click_through_enabled: s.click_through_enabled,
+            },
+            s.login_mode,
+        )
     };
 
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_always_on_top(on_top);
-        let _ = window.set_always_on_bottom(!on_top && !settings.expanded);
+        let _ = window.set_always_on_bottom(!on_top && !settings.expanded && !login_mode);
     }
     let _ = app.emit("famon://settings-changed", &settings);
     settings
@@ -317,17 +411,20 @@ fn get_window_settings(state: tauri::State<'_, AppState>) -> WindowSettings {
     }
 }
 
+/// Instant non-blocking read of the latest cached activity from the background poller thread.
 #[tauri::command]
 fn get_system_activity(state: tauri::State<'_, AppState>) -> Option<SystemActivity> {
-    if state.lock().unwrap().privacy_paused {
+    let s = state.lock().unwrap();
+    if s.privacy_paused {
         return None;
     }
-    Some(detect_system_activity())
+    s.cached_activity.clone()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let state: AppState = Arc::new(Mutex::new(SharedState::default()));
+    let win_event_state = state.clone();
 
     tauri::Builder::default()
         .manage(state.clone())
@@ -336,6 +433,16 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--autostart"]),
         ))
+        .on_window_event(move |window, event| {
+            match event {
+                WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                    if let Some(wv) = window.app_handle().get_webview_window(window.label()) {
+                        refresh_cached_geom(&wv, &win_event_state);
+                    }
+                }
+                _ => {}
+            }
+        })
         .setup(move |app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -345,9 +452,12 @@ pub fn run() {
                 )?;
             }
 
-            // Build system tray menu
+            if let Some(win) = app.get_webview_window("main") {
+                refresh_cached_geom(&win, &state);
+            }
+
             let toggle_expand =
-                MenuItemBuilder::with_id("toggle_expand", "Expandir / Minimizar casa").build(app)?;
+                MenuItemBuilder::with_id("toggle_expand", "Expandir / Minimizar sala").build(app)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let always_top = CheckMenuItemBuilder::with_id("always_on_top", "Siempre visible arriba")
                 .checked(true)
@@ -368,20 +478,22 @@ pub fn run() {
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("famon — Tu casa virtual")
+                .tooltip("famon — Tu sala virtual")
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app, event| match event.id().as_ref() {
                     "toggle_expand" => {
-                        let (expanded, on_top) = {
+                        let (expanded, login_mode, on_top) = {
                             let mut s = tray_state.lock().unwrap();
-                            s.expanded = !s.expanded;
-                            if s.expanded {
-                                s.is_ignoring_cursor = false;
+                            if !s.login_mode {
+                                s.expanded = !s.expanded;
+                                if s.expanded {
+                                    s.is_ignoring_cursor = false;
+                                }
                             }
-                            (s.expanded, s.always_on_top)
+                            (s.expanded, s.login_mode, s.always_on_top)
                         };
                         if let Some(win) = app.get_webview_window("main") {
-                            apply_window_mode(&win, expanded, on_top);
+                            apply_window_mode(&win, &tray_state, expanded, login_mode, on_top);
                         }
                         let s = tray_state.lock().unwrap();
                         let _ = app.emit(
@@ -395,15 +507,15 @@ pub fn run() {
                         );
                     }
                     "always_on_top" => {
-                        let (on_top, expanded) = {
+                        let (on_top, expanded, login_mode) = {
                             let mut s = tray_state.lock().unwrap();
                             s.always_on_top = !s.always_on_top;
-                            (s.always_on_top, s.expanded)
+                            (s.always_on_top, s.expanded, s.login_mode)
                         };
                         let _ = always_top_item.set_checked(on_top);
                         if let Some(win) = app.get_webview_window("main") {
                             let _ = win.set_always_on_top(on_top);
-                            let _ = win.set_always_on_bottom(!on_top && !expanded);
+                            let _ = win.set_always_on_bottom(!on_top && !expanded && !login_mode);
                         }
                         let s = tray_state.lock().unwrap();
                         let _ = app.emit(
@@ -461,10 +573,12 @@ pub fn run() {
 
             let _tray = tray_builder.build(app)?;
 
+            spawn_activity_poller(app.handle().clone(), state.clone());
             spawn_cursor_hit_tester(app.handle().clone(), state.clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            set_login_mode,
             set_expanded,
             set_always_on_top,
             set_privacy_paused,

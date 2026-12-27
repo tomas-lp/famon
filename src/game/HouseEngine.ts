@@ -154,6 +154,7 @@ export class HouseEngine {
     }
 
     this.layoutWorld();
+    this.app.ticker.maxFPS = 30;
     this.app.ticker.add((ticker) => this.update(ticker.deltaTime / 60));
   }
 

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemActivity {
     pub app_name: String,
@@ -69,7 +69,6 @@ fn classify_activity(app: &str, title: &str, idle_secs: u64, now_playing: &Optio
         return "studying".to_string();
     }
 
-    // Browser hints
     if a.contains("chrome")
         || a.contains("safari")
         || a.contains("arc")
@@ -121,7 +120,7 @@ fn build_detail(category: &str, app: &str, title: &str, now_playing: &Option<Str
             if !app.is_empty() {
                 truncate_str(app, 28)
             } else {
-                "En casa".to_string()
+                "En sala".to_string()
             }
         }
     }
@@ -137,41 +136,69 @@ fn truncate_str(s: &str, max_chars: usize) -> String {
     }
 }
 
+/// Runs in a dedicated background thread (never on the UI thread).
+/// Combines frontmost app + Spotify/Music query into ONE single fast osascript call.
 #[cfg(target_os = "macos")]
 pub fn detect_system_activity() -> SystemActivity {
     use std::process::Command;
 
-    let app_name = Command::new("osascript")
-        .args([
-            "-e",
-            "tell application \"System Events\" to get name of first application process whose frontmost is true",
-        ])
-        .output()
-        .ok()
-        .and_then(|o| {
-            if o.status.success() {
-                Some(String::from_utf8_lossy(&o.stdout).trim().to_string())
-            } else {
-                None
-            }
-        })
-        .unwrap_or_else(|| "Escritorio".to_string());
+    // Single combined AppleScript to avoid spawning 4 separate osascript processes
+    let script = r#"
+set appName to "Escritorio"
+set winTitle to ""
+set nowPlaying to ""
+try
+  tell application "System Events"
+    set frontProc to first application process whose frontmost is true
+    set appName to name of frontProc
+    try
+      set winTitle to name of front window of frontProc
+    end try
+  end tell
+end try
+try
+  if application "Spotify" is running then
+    tell application "Spotify"
+      if player state is playing then
+        set nowPlaying to (artist of current track) & " - " & (name of current track)
+      end if
+    end tell
+  end if
+end try
+if nowPlaying is "" then
+  try
+    if application "Music" is running then
+      tell application "Music"
+        if player state is playing then
+          set nowPlaying to (artist of current track) & " - " & (name of current track)
+        end if
+      end tell
+    end if
+  end try
+end if
+return appName & "|||" & winTitle & "|||" & nowPlaying
+"#;
 
-    let window_title = Command::new("osascript")
-        .args([
-            "-e",
-            "tell application \"System Events\" to tell (first application process whose frontmost is true) to try\nget name of front window\non error\n\"\"\nend try",
-        ])
+    let (app_name, window_title, now_playing) = Command::new("osascript")
+        .args(["-e", script])
         .output()
         .ok()
         .and_then(|o| {
             if o.status.success() {
-                Some(String::from_utf8_lossy(&o.stdout).trim().to_string())
+                let raw = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                let mut parts = raw.split("|||");
+                let app = parts.next().unwrap_or("Escritorio").trim().to_string();
+                let title = parts.next().unwrap_or("").trim().to_string();
+                let playing = parts
+                    .next()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                Some((if app.is_empty() { "Escritorio".to_string() } else { app }, title, playing))
             } else {
                 None
             }
         })
-        .unwrap_or_default();
+        .unwrap_or_else(|| ("Escritorio".to_string(), String::new(), None));
 
     let idle_secs = Command::new("sh")
         .args([
@@ -183,7 +210,6 @@ pub fn detect_system_activity() -> SystemActivity {
         .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<u64>().ok())
         .unwrap_or(0);
 
-    let now_playing = detect_macos_now_playing();
     let category = classify_activity(&app_name, &window_title, idle_secs, &now_playing);
     let detail = build_detail(&category, &app_name, &window_title, &now_playing, idle_secs);
 
@@ -195,49 +221,6 @@ pub fn detect_system_activity() -> SystemActivity {
         now_playing,
         detail,
     }
-}
-
-#[cfg(target_os = "macos")]
-fn detect_macos_now_playing() -> Option<String> {
-    use std::process::Command;
-
-    // Check Spotify first without launching it
-    let spotify = Command::new("osascript")
-        .args([
-            "-e",
-            "if application \"Spotify\" is running then\ntell application \"Spotify\"\nif player state is playing then\nreturn (artist of current track) & \" - \" & (name of current track)\nend if\nend tell\nend if\nreturn \"\"",
-        ])
-        .output()
-        .ok()
-        .and_then(|o| {
-            if o.status.success() {
-                let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
-                if !s.is_empty() { Some(s) } else { None }
-            } else {
-                None
-            }
-        });
-
-    if spotify.is_some() {
-        return spotify;
-    }
-
-    // Fallback to Apple Music without launching it
-    Command::new("osascript")
-        .args([
-            "-e",
-            "if application \"Music\" is running then\ntell application \"Music\"\nif player state is playing then\nreturn (artist of current track) & \" - \" & (name of current track)\nend if\nend tell\nend if\nreturn \"\"",
-        ])
-        .output()
-        .ok()
-        .and_then(|o| {
-            if o.status.success() {
-                let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
-                if !s.is_empty() { Some(s) } else { None }
-            } else {
-                None
-            }
-        })
 }
 
 #[cfg(target_os = "windows")]
@@ -323,7 +306,7 @@ Write-Output "$proc|||$($sb.ToString())|||$idle|||$spotify"
         category: "chill".to_string(),
         idle_secs: 0,
         now_playing: None,
-        detail: "En casa".to_string(),
+        detail: "En sala".to_string(),
     }
 }
 
@@ -335,6 +318,6 @@ pub fn detect_system_activity() -> SystemActivity {
         category: "chill".to_string(),
         idle_secs: 0,
         now_playing: None,
-        detail: "En casa".to_string(),
+        detail: "En sala".to_string(),
     }
 }
