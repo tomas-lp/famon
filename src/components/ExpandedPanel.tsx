@@ -3,12 +3,15 @@ import {
   ACTIVITY_META,
   CLOTHING_PALETTE,
   HAIR_PALETTE,
+  REACTION_IDS,
+  REACTION_META,
   SKIN_PALETTE,
   type Accessory,
   type AvatarConfig,
   type ChatMessage,
   type HairStyle,
   type HouseMember,
+  type ReactionId,
   type WindowSettings,
 } from '../types/famon';
 import { AvatarPreview } from './AvatarPreview';
@@ -23,6 +26,7 @@ import {
   PxPin,
   PxPinOff,
   PxPower,
+  PxReactionIcon,
   PxSend,
   PxShield,
   PxShieldOff,
@@ -38,7 +42,7 @@ interface ExpandedPanelProps {
   onSelectMember: (id: string | null) => void;
   messages: ChatMessage[];
   onSendChat: (text: string) => void;
-  onPoke: (targetId: string, emoji?: string) => void;
+  onPoke: (targetId: string, reaction?: ReactionId) => void;
   onUpdateAvatar: (avatar: AvatarConfig) => void;
   onUpdateName: (name: string) => void;
   settings: WindowSettings;
@@ -69,7 +73,7 @@ const ACCESSORIES: { id: Accessory; label: string }[] = [
   { id: 'catears', label: 'Gatito' },
 ];
 
-const QUICK_EMOJIS = ['👋', '🔥', '😂', '☕', '🎮', '❤️'];
+const QUICK_POKES: ReactionId[] = ['wave', 'fire', 'coffee'];
 
 function formatElapsed(sinceMs: number): string {
   const mins = Math.max(0, Math.floor((Date.now() - sinceMs) / 60_000));
@@ -181,14 +185,14 @@ export function ExpandedPanel({
                   </span>
                   {!selected.isSelf && (
                     <div className="flex gap-1">
-                      {['👋', '🔥', '☕'].map((em) => (
+                      {QUICK_POKES.map((rid) => (
                         <button
-                          key={em}
-                          onClick={() => onPoke(selected.id, em)}
-                          className="w-7 h-7 sdv-btn text-xs cursor-pointer"
-                          title={`Enviar ${em} a ${selected.name}`}
+                          key={rid}
+                          onClick={() => onPoke(selected.id, rid)}
+                          className="w-7 h-7 sdv-btn flex items-center justify-center cursor-pointer"
+                          title={`Enviar ${REACTION_META[rid].label} a ${selected.name}`}
                         >
-                          {em}
+                          <PxReactionIcon id={rid} className="w-4 h-4" />
                         </button>
                       ))}
                     </div>
@@ -243,12 +247,12 @@ export function ExpandedPanel({
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        onPoke(m.id, '👋');
+                        onPoke(m.id, 'wave');
                       }}
-                      className="w-7 h-7 sdv-btn text-xs flex items-center justify-center shrink-0 cursor-pointer"
+                      className="w-7 h-7 sdv-btn flex items-center justify-center shrink-0 cursor-pointer"
                       title={`Mandar saludo a ${m.name}`}
                     >
-                      👋
+                      <PxReactionIcon id="wave" className="w-4 h-4" />
                     </button>
                   )}
                 </div>
@@ -299,14 +303,14 @@ export function ExpandedPanel({
             </div>
 
             <div className="px-3 pt-2 flex items-center justify-between gap-1 border-t-2 border-[#9a5b2c] bg-[#e9cb94]">
-              {QUICK_EMOJIS.map((em) => (
+              {REACTION_IDS.map((rid) => (
                 <button
-                  key={em}
-                  onClick={() => onPoke(selectedMemberId ?? selfMember.id, em)}
-                  className="flex-1 py-1 sdv-btn text-sm cursor-pointer"
-                  title={`Reacción ${em}`}
+                  key={rid}
+                  onClick={() => onPoke(selectedMemberId ?? selfMember.id, rid)}
+                  className="flex-1 py-1.5 sdv-btn flex items-center justify-center cursor-pointer"
+                  title={REACTION_META[rid].label}
                 >
-                  {em}
+                  <PxReactionIcon id={rid} className="w-4 h-4" />
                 </button>
               ))}
             </div>

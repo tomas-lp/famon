@@ -1,4 +1,12 @@
-import { Application, Container, Graphics, Text, TextStyle } from 'pixi.js';
+import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js';
+import handSvg from 'pixelarticons/svg/hand.svg?raw';
+import fireSvg from 'pixelarticons/svg/fire.svg?raw';
+import laughSvg from 'pixelarticons/svg/laugh.svg?raw';
+import coffeeSvg from 'pixelarticons/svg/coffee.svg?raw';
+import gamepadSvg from 'pixelarticons/svg/gamepad.svg?raw';
+import heartSvg from 'pixelarticons/svg/heart.svg?raw';
+import musicSvg from 'pixelarticons/svg/music.svg?raw';
+import moonSvg from 'pixelarticons/svg/moon.svg?raw';
 import {
   FURNITURE,
   GRID_COLS,
@@ -21,12 +29,54 @@ import {
 } from './pixelSprites';
 import {
   ACTIVITY_META,
+  REACTION_META,
   type Direction,
   type FloatingReaction,
   type GridPos,
   type HouseHitbox,
   type HouseMember,
+  type ReactionId,
 } from '../types/famon';
+
+type ParticleKind = ReactionId | 'music' | 'afk';
+
+const PARTICLE_SVG: Record<ParticleKind, { raw: string; color: string }> = {
+  wave: { raw: handSvg, color: REACTION_META.wave.color },
+  fire: { raw: fireSvg, color: REACTION_META.fire.color },
+  laugh: { raw: laughSvg, color: REACTION_META.laugh.color },
+  coffee: { raw: coffeeSvg, color: REACTION_META.coffee.color },
+  gaming: { raw: gamepadSvg, color: REACTION_META.gaming.color },
+  heart: { raw: heartSvg, color: REACTION_META.heart.color },
+  music: { raw: musicSvg, color: '#2c7a2c' },
+  afk: { raw: moonSvg, color: '#5a5248' },
+};
+
+function rasterizePixelIcon(raw: string, color: string): Promise<Texture> {
+  return new Promise((resolve) => {
+    const colored = raw.replaceAll('currentColor', color);
+    const img = new Image();
+    img.onload = () => {
+      const size = 16;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d')!;
+      ctx.imageSmoothingEnabled = false;
+      // Crisp 1px parchment/wood pixel badge behind the icon so it pops over wood floors
+      ctx.fillStyle = '#3b1e0e';
+      ctx.fillRect(1, 0, size - 2, size);
+      ctx.fillRect(0, 1, size, size - 2);
+      ctx.fillStyle = '#fff8e6';
+      ctx.fillRect(1, 1, size - 2, size - 2);
+      ctx.drawImage(img, 2, 2, size - 4, size - 4);
+      const tex = Texture.from(canvas);
+      tex.source.scaleMode = 'nearest';
+      resolve(tex);
+    };
+    img.onerror = () => resolve(Texture.EMPTY);
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(colored)}`;
+  });
+}
 
 interface AvatarEntity {
   id: string;
@@ -51,7 +101,7 @@ interface AvatarEntity {
 }
 
 interface FloatingParticle {
-  node: Text;
+  node: Sprite;
   vx: number;
   vy: number;
   life: number;
@@ -72,6 +122,7 @@ export class HouseEngine {
   private furnitureVisuals: { item: (typeof FURNITURE)[number]; visual: FurnitureVisual }[] = [];
   private entities = new Map<string, AvatarEntity>();
   private particles: FloatingParticle[] = [];
+  private particleTextures = new Map<ParticleKind, Texture>();
   private blocked = buildBlockedSet();
 
   private width = 440;
@@ -145,6 +196,21 @@ export class HouseEngine {
       visual.container.position.set(p.x, p.y);
       this.depthLayer.addChild(visual.container);
     }
+
+    // Preload crisp 16-bit pixelarticons textures for reactions & ambient particles
+    const kinds = Object.keys(PARTICLE_SVG) as ParticleKind[];
+    await Promise.all(
+      kinds.map(async (k) => {
+        const tex = await rasterizePixelIcon(PARTICLE_SVG[k].raw, PARTICLE_SVG[k].color);
+        if (!this.destroyed) {
+          this.particleTextures.set(k, tex);
+        } else {
+          tex.destroy(true);
+        }
+      }),
+    );
+
+    if (this.destroyed) return;
 
     this.layoutWorld();
     this.app.ticker.maxFPS = 30;
@@ -224,7 +290,7 @@ export class HouseEngine {
 
         if ((m.pokeAt ?? 0) > prevPoke) {
           entity.pokeShake = 0.65;
-          this.spawnEmojiBurst(entity.pos, '👋');
+          this.spawnParticle(entity.pos, 'wave');
         }
 
         const curGoal = entity.path[entity.path.length - 1] ?? {
@@ -287,7 +353,8 @@ export class HouseEngine {
       this.seenReactionIds.add(r.id);
       const ent = this.entities.get(r.memberId);
       if (ent) {
-        this.spawnEmojiBurst(ent.pos, r.emoji);
+        ent.pokeShake = Math.max(ent.pokeShake, 0.55);
+        this.spawnParticle(ent.pos, r.reaction);
       }
     }
   }
@@ -375,20 +442,19 @@ export class HouseEngine {
     };
   }
 
-  private spawnEmojiBurst(pos: GridPos, emoji: string): void {
+  private spawnParticle(pos: GridPos, kind: ParticleKind): void {
+    const tex = this.particleTextures.get(kind);
+    if (!tex || tex === Texture.EMPTY) return;
     const p = gridToWorld(pos.x, pos.y);
-    const node = new Text({
-      text: emoji,
-      style: new TextStyle({ fontSize: 18 }),
-    });
-    node.scale.set(0.55);
+    const node = new Sprite(tex);
     node.anchor.set(0.5);
+    node.scale.set(0.8);
     node.position.set(p.x + (Math.random() - 0.5) * 6, p.y - 26);
     this.overlayLayer.addChild(node);
     this.particles.push({
       node,
-      vx: (Math.random() - 0.5) * 6,
-      vy: -14 - Math.random() * 6,
+      vx: (Math.random() - 0.5) * 5,
+      vy: -13 - Math.random() * 5,
       life: 0,
       maxLife: 1.6,
     });
@@ -468,9 +534,9 @@ export class HouseEngine {
       ent.statusDot.position.set(-ent.tag.width / 2 - 3.5, -26.5);
 
       if (ent.member.activity === 'afk' && Math.random() < clampedDt * 0.45) {
-        this.spawnEmojiBurst(ent.pos, '💤');
+        this.spawnParticle(ent.pos, 'afk');
       } else if (ent.member.activity === 'music' && Math.random() < clampedDt * 0.45) {
-        this.spawnEmojiBurst(ent.pos, Math.random() > 0.5 ? '🎵' : '🎶');
+        this.spawnParticle(ent.pos, 'music');
       }
 
       // Top-down 3/4 Y-sorting!
@@ -505,6 +571,8 @@ export class HouseEngine {
     this.destroyed = true;
     for (const p of this.particles) p.node.destroy();
     this.particles = [];
+    for (const tex of this.particleTextures.values()) tex.destroy(true);
+    this.particleTextures.clear();
     clearAvatarTextureCache();
     try {
       this.app.destroy(true, { children: true });

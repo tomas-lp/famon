@@ -35,12 +35,15 @@ import {
 import {
   ACTIVITY_META,
   DEFAULT_AVATAR,
+  REACTION_IDS,
+  REACTION_META,
   type ActivityCategory,
   type AvatarConfig,
   type ChatMessage,
   type FloatingReaction,
   type GridPos,
   type HouseMember,
+  type ReactionId,
   type SystemActivity,
   type WindowSettings,
 } from './types/famon';
@@ -274,10 +277,13 @@ export default function App() {
                 );
               }
             },
-            onPoke: (targetId, fromName, emoji) => {
+            onPoke: (targetId, fromName, rawReaction) => {
+              const reaction: ReactionId = REACTION_IDS.includes(rawReaction as ReactionId)
+                ? (rawReaction as ReactionId)
+                : 'wave';
               setReactions((prev) => [
                 ...prev.slice(-20),
-                { id: `${Date.now()}-${Math.random()}`, memberId: targetId, emoji, createdAt: Date.now() },
+                { id: `${Date.now()}-${Math.random()}`, memberId: targetId, reaction, createdAt: Date.now() },
               ]);
               if (targetId === user.id) {
                 setSelfPokeAt(Date.now());
@@ -289,7 +295,7 @@ export default function App() {
                   memberId: targetId,
                   memberName: fromName,
                   color: '#c084fc',
-                  text: `${fromName} mandó ${emoji}`,
+                  text: `${fromName} mandó ${REACTION_META[reaction].label.toLowerCase()}`,
                   timestamp: Date.now(),
                   kind: 'poke',
                 },
@@ -431,16 +437,17 @@ export default function App() {
     }
   };
 
-  const handlePoke = (targetId: string, emoji = '👋') => {
+  const handlePoke = (targetId: string, reaction: ReactionId = 'wave') => {
     setReactions((prev) => [
       ...prev.slice(-20),
-      { id: `${Date.now()}-${Math.random()}`, memberId: targetId, emoji, createdAt: Date.now() },
+      { id: `${Date.now()}-${Math.random()}`, memberId: targetId, reaction, createdAt: Date.now() },
     ]);
     const target = members.find((m) => m.id === targetId);
     if (targetId === effectiveSelfId) {
       setSelfPokeAt(Date.now());
     }
-    const body = `Mandaste ${emoji}${target && !target.isSelf ? ` a ${target.name}` : ''}`;
+    const label = REACTION_META[reaction].label.toLowerCase();
+    const body = `Mandaste ${label}${target && !target.isSelf ? ` a ${target.name}` : ''}`;
     setMessages((prev) => [
       ...prev.slice(-49),
       {
@@ -454,10 +461,10 @@ export default function App() {
       },
     ]);
     if (realtimeConnected && realtimeRef.current) {
-      void realtimeRef.current.sendPoke(targetId, profile.name, emoji);
+      void realtimeRef.current.sendPoke(targetId, profile.name, reaction);
     }
     if (authUserId && activeHouse && realtimeRef.current) {
-      void realtimeRef.current.saveMessage(activeHouse.id, authUserId, `${profile.name} mandó ${emoji}`, 'poke');
+      void realtimeRef.current.saveMessage(activeHouse.id, authUserId, `${profile.name} mandó ${label}`, 'poke');
     }
   };
 

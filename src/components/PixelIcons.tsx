@@ -24,8 +24,12 @@ import bookOpenSvg from 'pixelarticons/svg/book-open.svg?raw';
 import coffeeSvg from 'pixelarticons/svg/coffee.svg?raw';
 import sofaSvg from 'pixelarticons/svg/sofa.svg?raw';
 import moonSvg from 'pixelarticons/svg/moon.svg?raw';
+import handSvg from 'pixelarticons/svg/hand.svg?raw';
+import fireSvg from 'pixelarticons/svg/fire.svg?raw';
+import laughSvg from 'pixelarticons/svg/laugh.svg?raw';
+import heartSvg from 'pixelarticons/svg/heart.svg?raw';
 
-import type { ActivityCategory } from '../types/famon';
+import { REACTION_META, type ActivityCategory, type ReactionId } from '../types/famon';
 
 export interface IconProps {
   className?: string;
@@ -64,6 +68,10 @@ const ICONS = {
   eating: normalizeSvg(coffeeSvg),
   chill: normalizeSvg(sofaSvg),
   afk: normalizeSvg(moonSvg),
+  wave: normalizeSvg(handSvg),
+  fire: normalizeSvg(fireSvg),
+  laugh: normalizeSvg(laughSvg),
+  heart: normalizeSvg(heartSvg),
 };
 
 function RawIcon({
@@ -156,4 +164,27 @@ export function PxActivityIcon({
   className?: string;
 }) {
   return <RawIcon html={ACTIVITY_HTML[category]} className={className} />;
+}
+
+const REACTION_HTML: Record<ReactionId, string> = {
+  wave: ICONS.wave,
+  fire: ICONS.fire,
+  laugh: ICONS.laugh,
+  coffee: ICONS.eating,
+  gaming: ICONS.gaming,
+  heart: ICONS.heart,
+};
+
+export function PxReactionIcon({
+  id,
+  className = 'w-4 h-4',
+}: {
+  id: ReactionId;
+  className?: string;
+}) {
+  return (
+    <span style={{ color: REACTION_META[id].color }} className="inline-flex items-center justify-center">
+      <RawIcon html={REACTION_HTML[id]} className={className} />
+    </span>
+  );
 }

@@ -60,10 +60,12 @@ export interface ChatMessage {
   kind: 'chat' | 'poke' | 'system';
 }
 
+export type ReactionId = 'wave' | 'fire' | 'laugh' | 'coffee' | 'gaming' | 'heart';
+
 export interface FloatingReaction {
   id: string;
   memberId: string;
-  emoji: string;
+  reaction: ReactionId;
   createdAt: number;
 }
 
@@ -150,6 +152,17 @@ export const ACTIVITY_META: Record<
     color: '#5a5248',
     bg: '#e6dfd3',
   },
+};
+
+export const REACTION_IDS: ReactionId[] = ['wave', 'fire', 'laugh', 'coffee', 'gaming', 'heart'];
+
+export const REACTION_META: Record<ReactionId, { label: string; color: string }> = {
+  wave: { label: 'Saludo', color: '#b45309' },
+  fire: { label: 'Fuego', color: '#ea580c' },
+  laugh: { label: 'Risa', color: '#b45309' },
+  coffee: { label: 'Café', color: '#7c2d12' },
+  gaming: { label: 'Jugar', color: '#7e22ce' },
+  heart: { label: 'Corazón', color: '#dc2626' },
 };
 
 export const DEFAULT_AVATAR: AvatarConfig = {
