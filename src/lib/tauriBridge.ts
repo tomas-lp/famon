@@ -8,6 +8,16 @@ export function isTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+export async function setLoginMode(loginMode: boolean): Promise<WindowSettings | null> {
+  if (!isTauri()) return null;
+  try {
+    return await invoke<WindowSettings>('set_login_mode', { loginMode });
+  } catch (e) {
+    console.warn('set_login_mode failed:', e);
+    return null;
+  }
+}
+
 export async function setWindowExpanded(expanded: boolean): Promise<WindowSettings | null> {
   if (!isTauri()) return null;
   try {
@@ -90,6 +100,19 @@ export async function listenSettingsChanged(
   if (!isTauri()) return null;
   try {
     return await listen<WindowSettings>('famon://settings-changed', (event) => {
+      cb(event.payload);
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function listenActivityChanged(
+  cb: (activity: SystemActivity) => void,
+): Promise<UnlistenFn | null> {
+  if (!isTauri()) return null;
+  try {
+    return await listen<SystemActivity>('famon://activity-changed', (event) => {
       cb(event.payload);
     });
   } catch {

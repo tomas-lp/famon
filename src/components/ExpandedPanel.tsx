@@ -1,21 +1,18 @@
 import { useState } from 'react';
 import {
+  LogOut,
   MessageSquare,
+  MousePointerClick,
   Music2,
   Pin,
   PinOff,
+  Power,
   Send,
   Settings,
   Shield,
   ShieldOff,
   Sparkles,
   Users,
-  MousePointerClick,
-  Power,
-  LogIn,
-  LogOut,
-  Check,
-  UserPlus,
 } from 'lucide-react';
 import {
   ACTIVITY_META,
@@ -29,8 +26,6 @@ import {
   type HouseMember,
   type WindowSettings,
 } from '../types/famon';
-import type { SupabaseConfig } from '../lib/supabase';
-import { isSupabaseConfigured } from '../lib/supabase';
 import { AvatarPreview } from './AvatarPreview';
 
 type TabId = 'members' | 'chat' | 'avatar' | 'config';
@@ -51,14 +46,8 @@ interface ExpandedPanelProps {
   onTogglePrivacy: () => void;
   onToggleClickThrough: () => void;
   onToggleAutostart: () => void;
-  supabaseConfig: SupabaseConfig;
-  onSaveSupabaseConfig: (cfg: SupabaseConfig) => void;
-  onDiscordLogin: () => void;
-  onEmailAuth: (mode: 'signin' | 'signup', email: string, password: string) => Promise<void>;
   onSignOut: () => void;
   authEmail: string | null;
-  authError: string | null;
-  activeRoomCode: string | null;
   realtimeConnected: boolean;
 }
 
@@ -106,24 +95,12 @@ export function ExpandedPanel({
   onTogglePrivacy,
   onToggleClickThrough,
   onToggleAutostart,
-  supabaseConfig,
-  onSaveSupabaseConfig,
-  onDiscordLogin,
-  onEmailAuth,
   onSignOut,
   authEmail,
-  authError,
-  activeRoomCode,
   realtimeConnected,
 }: ExpandedPanelProps) {
   const [tab, setTab] = useState<TabId>('members');
   const [chatInput, setChatInput] = useState('');
-  const [cfgDraft, setCfgDraft] = useState<SupabaseConfig>(supabaseConfig);
-  const [savedFlag, setSavedFlag] = useState(false);
-  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [authBusy, setAuthBusy] = useState(false);
 
   const selected = members.find((m) => m.id === selectedMemberId) ?? null;
 
@@ -135,27 +112,7 @@ export function ExpandedPanel({
     setChatInput('');
   };
 
-  const handleSaveCfg = (e: React.FormEvent) => {
-    e.preventDefault();
-    onSaveSupabaseConfig(cfgDraft);
-    setSavedFlag(true);
-    setTimeout(() => setSavedFlag(false), 1800);
-  };
-
-  const handleAuthSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!email.trim() || !password) return;
-    setAuthBusy(true);
-    try {
-      await onEmailAuth(authMode, email.trim(), password);
-      setPassword('');
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
   const onlineCount = members.filter((m) => m.online).length;
-  const supaReady = isSupabaseConfigured(supabaseConfig);
 
   return (
     <aside className="w-[348px] h-full flex flex-col border-l border-cyan-400/15 bg-slate-950/75 shrink-0">
@@ -241,19 +198,19 @@ export function ExpandedPanel({
 
             <div className="flex items-center justify-between px-1 pb-1">
               <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
-                {activeRoomCode ? `Sala ${activeRoomCode}` : 'Sala local'} ({onlineCount})
+                En la sala ({onlineCount})
               </span>
               <span
                 className={`text-[10px] font-medium flex items-center gap-1 ${
-                  realtimeConnected ? 'text-emerald-400' : 'text-slate-400'
+                  realtimeConnected ? 'text-emerald-400' : 'text-amber-300'
                 }`}
               >
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
-                    realtimeConnected ? 'bg-emerald-400' : 'bg-slate-500'
+                    realtimeConnected ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
                   }`}
                 />
-                {realtimeConnected ? 'En vivo' : 'Sin conexión'}
+                {realtimeConnected ? 'En vivo' : 'Conectando...'}
               </span>
             </div>
 
@@ -302,20 +259,6 @@ export function ExpandedPanel({
                 </div>
               );
             })}
-
-            {!realtimeConnected && (
-              <div className="mt-3 p-3 rounded-xl bg-slate-900/50 border border-dashed border-slate-700 text-center space-y-2">
-                <p className="text-[11px] text-slate-400 leading-snug">
-                  Conectá tu cuenta de Supabase en <strong className="text-slate-200">Config</strong> para invitar amigos a esta sala en tiempo real.
-                </p>
-                <button
-                  onClick={() => setTab('config')}
-                  className="px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/35 text-cyan-200 text-[11px] font-semibold transition cursor-pointer"
-                >
-                  Ir a Config
-                </button>
-              </div>
-            )}
           </div>
         )}
 
@@ -407,7 +350,7 @@ export function ExpandedPanel({
                   className="w-full bg-slate-900 border border-slate-700 focus:border-cyan-400/60 rounded-xl px-2.5 py-1.5 text-xs text-white outline-none"
                 />
                 <p className="text-[10px] text-slate-500 leading-tight">
-                  {authEmail ? 'Sincronizado con tu perfil en Supabase.' : 'Guardado localmente hasta que inicies sesión.'}
+                  Sincronizado automáticamente con tu cuenta.
                 </p>
               </div>
             </div>
@@ -526,118 +469,21 @@ export function ExpandedPanel({
 
             <div className="border-t border-slate-800/80 pt-3 space-y-2">
               <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold px-1">
-                Cuenta & Sala en Supabase
+                Sesión
               </p>
 
-              {supaReady && authEmail && (
-                <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-400/30 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-semibold text-emerald-200 truncate">{authEmail}</p>
-                    <p className="text-[10px] text-emerald-300/80">
-                      Sala: {activeRoomCode ?? supabaseConfig.roomCode}
-                    </p>
-                  </div>
-                  <button
-                    onClick={onSignOut}
-                    className="p-1.5 rounded-lg bg-slate-900/70 hover:bg-red-500/20 text-slate-300 hover:text-red-200 transition cursor-pointer"
-                    title="Cerrar sesión"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                  </button>
+              <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-slate-100 truncate">{selfMember.name}</p>
+                  <p className="text-[10px] text-slate-400 truncate">{authEmail ?? 'Sesión iniciada'}</p>
                 </div>
-              )}
-
-              {supaReady && !authEmail && (
-                <form onSubmit={handleAuthSubmit} className="space-y-2 p-2.5 rounded-xl bg-slate-900/70 border border-slate-800">
-                  <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-950">
-                    <button
-                      type="button"
-                      onClick={() => setAuthMode('signin')}
-                      className={`py-1 rounded-md text-[10px] font-semibold transition cursor-pointer ${
-                        authMode === 'signin' ? 'bg-cyan-500/20 text-cyan-200' : 'text-slate-400'
-                      }`}
-                    >
-                      Iniciar sesión
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAuthMode('signup')}
-                      className={`py-1 rounded-md text-[10px] font-semibold transition cursor-pointer ${
-                        authMode === 'signup' ? 'bg-cyan-500/20 text-cyan-200' : 'text-slate-400'
-                      }`}
-                    >
-                      Crear cuenta
-                    </button>
-                  </div>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="tu@email.com"
-                    className="w-full bg-slate-950 border border-slate-700 focus:border-cyan-400/60 rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none"
-                  />
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Contraseña (mín. 6 caracteres)"
-                    className="w-full bg-slate-950 border border-slate-700 focus:border-cyan-400/60 rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none"
-                  />
-                  {authError && <p className="text-[10px] text-rose-300 leading-tight">{authError}</p>}
-                  <button
-                    type="submit"
-                    disabled={authBusy}
-                    className="w-full py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 text-[11px] font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
-                  >
-                    {authMode === 'signup' ? <UserPlus className="w-3.5 h-3.5" /> : <LogIn className="w-3.5 h-3.5" />}
-                    {authBusy ? 'Conectando...' : authMode === 'signup' ? 'Registrarme' : 'Entrar'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onDiscordLogin}
-                    className="w-full py-1.5 rounded-lg bg-[#5865F2] hover:bg-[#4752C4] text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
-                  >
-                    <LogIn className="w-3.5 h-3.5" /> Entrar con Discord
-                  </button>
-                </form>
-              )}
-
-              <form onSubmit={handleSaveCfg} className="space-y-2">
-                <input
-                  value={cfgDraft.roomCode}
-                  onChange={(e) => setCfgDraft({ ...cfgDraft, roomCode: e.target.value.toUpperCase() })}
-                  placeholder="Código de sala (ej: FAMON-HQ)"
-                  className="w-full bg-slate-900 border border-slate-700 focus:border-cyan-400/60 rounded-xl px-2.5 py-1.5 text-xs text-white outline-none"
-                />
-                <input
-                  value={cfgDraft.url}
-                  onChange={(e) => setCfgDraft({ ...cfgDraft, url: e.target.value.trim() })}
-                  placeholder="https://xxx.supabase.co"
-                  className="w-full bg-slate-900 border border-slate-700 focus:border-cyan-400/60 rounded-xl px-2.5 py-1.5 text-[11px] text-white outline-none"
-                />
-                <input
-                  type="password"
-                  value={cfgDraft.anonKey}
-                  onChange={(e) => setCfgDraft({ ...cfgDraft, anonKey: e.target.value.trim() })}
-                  placeholder="Supabase publishable key"
-                  className="w-full bg-slate-900 border border-slate-700 focus:border-cyan-400/60 rounded-xl px-2.5 py-1.5 text-[11px] text-white outline-none"
-                />
                 <button
-                  type="submit"
-                  className="w-full py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  onClick={onSignOut}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 border border-slate-700 hover:border-rose-400/40 text-slate-200 hover:text-rose-200 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer shrink-0"
                 >
-                  {savedFlag ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" /> Guardado
-                    </>
-                  ) : (
-                    'Guardar conexión'
-                  )}
+                  <LogOut className="w-3.5 h-3.5" /> Salir
                 </button>
-              </form>
+              </div>
             </div>
           </div>
         )}

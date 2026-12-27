@@ -2,22 +2,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Minimize2, Pin, PinOff, Shield, ShieldOff } from 'lucide-react';
 import { IsometricCanvas } from './components/IsometricCanvas';
 import { ExpandedPanel } from './components/ExpandedPanel';
+import { LoginScreen } from './components/LoginScreen';
 import {
   FamonRealtimeClient,
-  isSupabaseConfigured,
-  loadSupabaseConfig,
-  saveSupabaseConfig,
+  isSupabaseEnvReady,
   type HouseRecord,
-  type SupabaseConfig,
 } from './lib/supabase';
 import {
   getAutostart,
   getSystemActivity,
   getWindowSettings,
   isTauri,
+  listenActivityChanged,
   listenSettingsChanged,
   setAlwaysOnTop,
   setClickThrough,
+  setLoginMode,
   setPrivacyPaused,
   setWindowExpanded,
   startWindowDrag,
@@ -32,6 +32,7 @@ import {
   type FloatingReaction,
   type GridPos,
   type HouseMember,
+  type SystemActivity,
   type WindowSettings,
 } from './types/famon';
 
@@ -55,13 +56,11 @@ function loadSelfProfile(): SavedProfile {
   } catch {
     // ignore
   }
-  const fresh: SavedProfile = {
+  return {
     id: `local-${Math.random().toString(36).slice(2, 9)}`,
-    name: 'Tomás',
+    name: 'Amigo',
     avatar: DEFAULT_AVATAR,
   };
-  localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(fresh));
-  return fresh;
 }
 
 export default function App() {
@@ -75,6 +74,12 @@ export default function App() {
   });
   const [autostart, setAutostart] = useState(false);
 
+  const [authStatus, setAuthStatus] = useState<'loading' | 'unauthenticated' | 'authenticated'>('loading');
+  const [authUserId, setAuthUserId] = useState<string | null>(null);
+  const [authEmail, setAuthEmail] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authInfo, setAuthInfo] = useState<string | null>(null);
+
   const [selfActivity, setSelfActivity] = useState<ActivityCategory>('chill');
   const [selfManual, setSelfManual] = useState(false);
   const [selfDetail, setSelfDetail] = useState('En sala');
@@ -86,29 +91,22 @@ export default function App() {
   const [selfPokeAt, setSelfPokeAt] = useState<number | undefined>();
 
   const [remoteMembers, setRemoteMembers] = useState<HouseMember[]>([]);
-  const [supabaseConfig, setSupabaseConfig] = useState<SupabaseConfig>(() => loadSupabaseConfig());
-  const [authUserId, setAuthUserId] = useState<string | null>(null);
-  const [authEmail, setAuthEmail] = useState<string | null>(null);
-  const [authError, setAuthError] = useState<string | null>(null);
   const [activeHouse, setActiveHouse] = useState<HouseRecord | null>(null);
   const [realtimeConnected, setRealtimeConnected] = useState(false);
 
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>(() => [
-    {
-      id: 'welcome',
-      memberId: 'system',
-      memberName: 'famon',
-      color: '#00e5ff',
-      text: 'Sala vacía lista. Hacé click en el piso para caminar o mandá un mensaje para mostrar tu globo.',
-      timestamp: Date.now(),
-      kind: 'system',
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
 
   const realtimeRef = useRef<FamonRealtimeClient | null>(null);
   const profileSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const selfManualRef = useRef(selfManual);
+  const privacyPausedRef = useRef(settings.privacyPaused);
+
+  useEffect(() => {
+    selfManualRef.current = selfManual;
+    privacyPausedRef.current = settings.privacyPaused;
+  }, [selfManual, settings.privacyPaused]);
 
   const effectiveSelfId = authUserId ?? profile.id;
 
@@ -154,62 +152,71 @@ export default function App() {
     localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
   }, [profile]);
 
-  // Sync window settings & tray events from Rust
+  const applyDetectedActivity = useCallback((act: SystemActivity) => {
+    if (privacyPausedRef.current || selfManualRef.current) return;
+    setSelfActivity((prev) => {
+      if (prev !== act.category) {
+        setSelfSince(Date.now());
+        setSelfTargetPos(undefined);
+      }
+      return act.category;
+    });
+    setSelfDetail((prev) => (prev === act.detail ? prev : act.detail));
+    setSelfAppName((prev) => (prev === act.appName ? prev : act.appName));
+    setSelfNowPlaying((prev) => (prev === act.nowPlaying ? prev : act.nowPlaying));
+  }, []);
+
+  // Sync window settings, tray events, and non-blocking background activity events from Rust
   useEffect(() => {
     void getWindowSettings().then((s) => {
       if (s) setSettings(s);
     });
     void getAutostart().then(setAutostart);
+    void getSystemActivity().then((act) => {
+      if (act) applyDetectedActivity(act);
+    });
 
-    let unlisten: (() => void) | null = null;
-    void listenSettingsChanged((s) => {
-      setSettings(s);
-    }).then((fn) => {
-      unlisten = fn;
+    let unlistenSettings: (() => void) | null = null;
+    let unlistenActivity: (() => void) | null = null;
+
+    void listenSettingsChanged((s) => setSettings(s)).then((fn) => {
+      unlistenSettings = fn;
+    });
+    void listenActivityChanged((act) => applyDetectedActivity(act)).then((fn) => {
+      unlistenActivity = fn;
     });
 
     return () => {
-      unlisten?.();
+      unlistenSettings?.();
+      unlistenActivity?.();
     };
-  }, []);
+  }, [applyDetectedActivity]);
 
-  // Poll native system activity every 6s when not paused & not manually overridden
+  // Toggle Tauri login window geometry whenever authStatus changes
   useEffect(() => {
-    if (!isTauri()) return;
-    const poll = async () => {
-      if (settings.privacyPaused || selfManual) return;
-      const act = await getSystemActivity();
-      if (!act) return;
-      setSelfActivity((prev) => {
-        if (prev !== act.category) {
-          setSelfSince(Date.now());
-          setSelfTargetPos(undefined);
-        }
-        return act.category;
-      });
-      setSelfDetail(act.detail);
-      setSelfAppName(act.appName);
-      setSelfNowPlaying(act.nowPlaying);
-    };
-    void poll();
-    const timer = setInterval(() => void poll(), 6000);
-    return () => clearInterval(timer);
-  }, [settings.privacyPaused, selfManual]);
+    if (authStatus === 'unauthenticated') {
+      void setLoginMode(true);
+    } else if (authStatus === 'authenticated') {
+      void setLoginMode(false);
+    }
+  }, [authStatus]);
 
   const attachRoomSession = useCallback(
-    async (rt: FamonRealtimeClient, roomCode: string, localProf: SavedProfile) => {
+    async (rt: FamonRealtimeClient, localProf: SavedProfile) => {
       try {
-        const user = await rt.getCurrentUser();
+        const user = await rt.getSessionUser();
         if (!user) {
           setAuthUserId(null);
           setAuthEmail(null);
           setActiveHouse(null);
           setRealtimeConnected(false);
+          setAuthStatus('unauthenticated');
           return;
         }
 
         setAuthUserId(user.id);
         setAuthEmail(user.email ?? user.user_metadata?.full_name ?? 'Conectado');
+        setAuthStatus('authenticated');
 
         const dbProfile = await rt.ensureProfile(user, localProf.name, localProf.avatar);
         setProfile({
@@ -218,16 +225,13 @@ export default function App() {
           avatar: dbProfile.avatar,
         });
 
-        const house = await rt.joinOrCreateHouse(user.id, roomCode);
+        const house = await rt.joinMainHouse();
         setActiveHouse(house);
 
         const history = await rt.loadMessages(house.id, 40);
-        if (history.length > 0) {
-          setMessages(history);
-        }
+        setMessages(history);
 
         rt.joinRoom(
-          house.invite_code,
           {
             id: user.id,
             name: dbProfile.display_name,
@@ -284,39 +288,42 @@ export default function App() {
           },
         );
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Error conectando a Supabase';
-        setAuthError(msg);
+        setAuthError(err instanceof Error ? err.message : 'Error conectando a Supabase');
+        setAuthStatus('unauthenticated');
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
 
-  // Initialize Supabase client & restore session when configured
+  // Boot Supabase client once and restore persisted session automatically
   useEffect(() => {
-    realtimeRef.current?.leaveRoom();
-    realtimeRef.current = null;
-
-    if (!isSupabaseConfigured(supabaseConfig)) {
-      return;
+    if (!isSupabaseEnvReady()) {
+      const t = setTimeout(() => {
+        setAuthError('Falta configurar VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY en .env.local');
+        setAuthStatus('unauthenticated');
+      }, 0);
+      return () => clearTimeout(t);
     }
 
-    const rt = new FamonRealtimeClient(supabaseConfig);
+    const rt = new FamonRealtimeClient();
     realtimeRef.current = rt;
 
     const initTimer = setTimeout(() => {
-      void attachRoomSession(rt, supabaseConfig.roomCode, profile);
+      void attachRoomSession(rt, profile);
     }, 0);
 
     const { data: authSub } = rt.supabase.auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_IN') {
-        void attachRoomSession(rt, supabaseConfig.roomCode, profile);
+        void attachRoomSession(rt, profile);
       } else if (event === 'SIGNED_OUT') {
         setAuthUserId(null);
         setAuthEmail(null);
         setActiveHouse(null);
         setRealtimeConnected(false);
         setRemoteMembers([]);
+        setMessages([]);
+        setAuthStatus('unauthenticated');
       }
     });
 
@@ -326,9 +333,9 @@ export default function App() {
       rt.leaveRoom();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [supabaseConfig.url, supabaseConfig.anonKey, supabaseConfig.roomCode]);
+  }, []);
 
-  // Push live presence updates to Supabase when self state changes
+  // Push live presence updates to Supabase only when fields actually change (deduped in client)
   useEffect(() => {
     if (!realtimeRef.current || !realtimeConnected || !authUserId) return;
     void realtimeRef.current.updatePresence({
@@ -351,9 +358,7 @@ export default function App() {
       if (!realtimeRef.current || !authUserId) return;
       if (profileSaveTimerRef.current) clearTimeout(profileSaveTimerRef.current);
       profileSaveTimerRef.current = setTimeout(() => {
-        void realtimeRef.current?.updateProfile(authUserId, patch).catch(() => {
-          // ignore transient errors
-        });
+        void realtimeRef.current?.updateProfile(authUserId, patch).catch(() => {});
       }, 450);
     },
     [authUserId],
@@ -440,33 +445,64 @@ export default function App() {
     }
   };
 
-  const handleEmailAuth = async (mode: 'signin' | 'signup', email: string, password: string) => {
+  const handleEmailAuth = async (
+    mode: 'signin' | 'signup',
+    email: string,
+    password: string,
+    displayName?: string,
+  ) => {
     if (!realtimeRef.current) return;
     setAuthError(null);
+    setAuthInfo(null);
     try {
       if (mode === 'signup') {
-        await realtimeRef.current.signUpWithEmail(email, password, profile.name);
+        const cleanName = displayName || email.split('@')[0] || 'Amigo';
+        setProfile((p) => ({ ...p, name: cleanName }));
+        const res = await realtimeRef.current.signUpWithEmail(email, password, cleanName);
+        if (res.needsConfirmation) {
+          setAuthInfo('Cuenta creada. Revisá tu email para confirmar y luego iniciá sesión.');
+          return;
+        }
       } else {
         await realtimeRef.current.signInWithEmail(email, password);
       }
-      await attachRoomSession(realtimeRef.current, supabaseConfig.roomCode, profile);
+      await attachRoomSession(realtimeRef.current, {
+        ...profile,
+        name: displayName || profile.name,
+      });
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'No se pudo iniciar sesión');
     }
   };
 
-  const handleSaveSupabase = (cfg: SupabaseConfig) => {
-    saveSupabaseConfig(cfg);
-    setAuthError(null);
-    if (!isSupabaseConfigured(cfg)) {
-      setRealtimeConnected(false);
-      setAuthUserId(null);
-      setAuthEmail(null);
-      setActiveHouse(null);
-      setRemoteMembers([]);
-    }
-    setSupabaseConfig(cfg);
-  };
+  // ── LOADING SESSION ──
+  if (authStatus === 'loading') {
+    return (
+      <div className="w-full h-full flex items-center justify-center bg-transparent">
+        <div className="px-4 py-2 rounded-2xl glass-panel border border-cyan-400/30 flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+          <span className="font-pixel text-xs text-cyan-200 tracking-wider">FAMON</span>
+        </div>
+      </div>
+    );
+  }
+
+  // ── FIRST-LAUNCH LOGIN GATE ──
+  if (authStatus === 'unauthenticated') {
+    return (
+      <LoginScreen
+        onEmailAuth={handleEmailAuth}
+        onDiscordLogin={() => {
+          setAuthError(null);
+          void realtimeRef.current?.signInWithDiscord().catch((err) => {
+            setAuthError(err instanceof Error ? err.message : 'Error con Discord OAuth');
+          });
+        }}
+        authError={authError}
+        authInfo={authInfo}
+      />
+    );
+  }
 
   const onlineCount = members.filter((m) => m.online).length;
 
@@ -646,20 +682,10 @@ export default function App() {
               const enabled = await toggleAutostart(!autostart);
               setAutostart(enabled);
             }}
-            supabaseConfig={supabaseConfig}
-            onSaveSupabaseConfig={handleSaveSupabase}
-            onDiscordLogin={() => {
-              void realtimeRef.current?.signInWithDiscord().catch((err) => {
-                setAuthError(err instanceof Error ? err.message : 'Error con Discord OAuth');
-              });
-            }}
-            onEmailAuth={handleEmailAuth}
             onSignOut={() => {
               void realtimeRef.current?.signOut();
             }}
             authEmail={authEmail}
-            authError={authError}
-            activeRoomCode={activeHouse?.invite_code ?? null}
             realtimeConnected={realtimeConnected}
           />
         </div>

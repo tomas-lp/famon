@@ -1,11 +1,7 @@
 import { createClient, type RealtimeChannel, type SupabaseClient, type User } from '@supabase/supabase-js';
 import type { ActivityCategory, AvatarConfig, ChatMessage, GridPos, HouseMember } from '../types/famon';
 
-export interface SupabaseConfig {
-  url: string;
-  anonKey: string;
-  roomCode: string;
-}
+export const MAIN_ROOM_CODE = 'FAMON-HQ';
 
 export interface ProfileRecord {
   id: string;
@@ -22,39 +18,6 @@ export interface HouseRecord {
   theme: string;
 }
 
-const STORAGE_KEY = 'famon_supabase_config_v1';
-
-export function loadSupabaseConfig(): SupabaseConfig {
-  const envUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-  const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<SupabaseConfig>;
-      return {
-        url: parsed.url || envUrl || '',
-        anonKey: parsed.anonKey || envKey || '',
-        roomCode: (parsed.roomCode || 'FAMON-HQ').toUpperCase(),
-      };
-    }
-  } catch {
-    // ignore
-  }
-  return {
-    url: envUrl || '',
-    anonKey: envKey || '',
-    roomCode: 'FAMON-HQ',
-  };
-}
-
-export function saveSupabaseConfig(cfg: SupabaseConfig): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
-}
-
-export function isSupabaseConfigured(cfg: SupabaseConfig): boolean {
-  return cfg.url.startsWith('https://') && cfg.anonKey.length > 20;
-}
-
 export interface RoomPresencePayload {
   id: string;
   name: string;
@@ -69,15 +32,24 @@ export interface RoomPresencePayload {
   targetPos?: GridPos;
 }
 
+const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ?? '';
+const SUPABASE_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ?? '';
+
+export function isSupabaseEnvReady(): boolean {
+  return SUPABASE_URL.startsWith('https://') && SUPABASE_KEY.length > 20;
+}
+
 export class FamonRealtimeClient {
   private client: SupabaseClient;
   private channel: RealtimeChannel | null = null;
+  private lastTrackedHash = '';
 
-  constructor(cfg: SupabaseConfig) {
-    this.client = createClient(cfg.url, cfg.anonKey, {
+  constructor() {
+    this.client = createClient(SUPABASE_URL, SUPABASE_KEY, {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
+        detectSessionInUrl: true,
       },
     });
   }
@@ -86,12 +58,16 @@ export class FamonRealtimeClient {
     return this.client;
   }
 
-  async getCurrentUser(): Promise<User | null> {
-    const { data } = await this.client.auth.getUser();
-    return data.user ?? null;
+  async getSessionUser(): Promise<User | null> {
+    const { data } = await this.client.auth.getSession();
+    return data.session?.user ?? null;
   }
 
-  async signUpWithEmail(email: string, password: string, displayName: string): Promise<User | null> {
+  async signUpWithEmail(
+    email: string,
+    password: string,
+    displayName: string,
+  ): Promise<{ user: User | null; needsConfirmation: boolean }> {
     const { data, error } = await this.client.auth.signUp({
       email,
       password,
@@ -100,7 +76,10 @@ export class FamonRealtimeClient {
       },
     });
     if (error) throw error;
-    return data.user ?? null;
+    return {
+      user: data.user ?? null,
+      needsConfirmation: !data.session,
+    };
   }
 
   async signInWithEmail(email: string, password: string): Promise<User | null> {
@@ -172,10 +151,9 @@ export class FamonRealtimeClient {
     if (error) throw error;
   }
 
-  async joinOrCreateHouse(_userId: string, inviteCode: string): Promise<HouseRecord> {
-    const code = inviteCode.trim().toUpperCase().replace(/[^A-Z0-9-_]/g, '') || 'FAMON-HQ';
+  async joinMainHouse(): Promise<HouseRecord> {
     const { data, error } = await this.client.rpc('join_or_create_house', {
-      p_invite_code: code,
+      p_invite_code: MAIN_ROOM_CODE,
     });
     if (error) throw error;
     return data as HouseRecord;
@@ -191,20 +169,18 @@ export class FamonRealtimeClient {
 
     if (error || !data) return [];
 
-    return data
-      .reverse()
-      .map((row) => {
-        const prof = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
-        return {
-          id: row.id as string,
-          memberId: row.user_id as string,
-          memberName: (prof as { display_name?: string } | null)?.display_name ?? 'Amigo',
-          color: row.kind === 'poke' ? '#c084fc' : '#00e5ff',
-          text: row.body as string,
-          timestamp: new Date(row.created_at as string).getTime(),
-          kind: (row.kind as 'chat' | 'poke') ?? 'chat',
-        };
-      });
+    return data.reverse().map((row) => {
+      const prof = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
+      return {
+        id: row.id as string,
+        memberId: row.user_id as string,
+        memberName: (prof as { display_name?: string } | null)?.display_name ?? 'Amigo',
+        color: row.kind === 'poke' ? '#c084fc' : '#00e5ff',
+        text: row.body as string,
+        timestamp: new Date(row.created_at as string).getTime(),
+        kind: (row.kind as 'chat' | 'poke') ?? 'chat',
+      };
+    });
   }
 
   async saveMessage(houseId: string, userId: string, body: string, kind: 'chat' | 'poke' = 'chat'): Promise<void> {
@@ -217,7 +193,6 @@ export class FamonRealtimeClient {
   }
 
   joinRoom(
-    roomCode: string,
     selfPayload: RoomPresencePayload,
     handlers: {
       onPresenceSync: (members: HouseMember[]) => void;
@@ -226,8 +201,7 @@ export class FamonRealtimeClient {
     },
   ): void {
     this.leaveRoom();
-    const cleanCode = roomCode.trim().toUpperCase() || 'FAMON-HQ';
-    const ch = this.client.channel(`room:${cleanCode}`, {
+    const ch = this.client.channel(`room:${MAIN_ROOM_CODE}`, {
       config: { presence: { key: selfPayload.id } },
     });
 
@@ -257,6 +231,7 @@ export class FamonRealtimeClient {
 
     ch.subscribe(async (status) => {
       if (status === 'SUBSCRIBED') {
+        this.lastTrackedHash = JSON.stringify(selfPayload);
         await ch.track(selfPayload);
       }
     });
@@ -266,6 +241,9 @@ export class FamonRealtimeClient {
 
   async updatePresence(payload: RoomPresencePayload): Promise<void> {
     if (!this.channel) return;
+    const hash = JSON.stringify(payload);
+    if (hash === this.lastTrackedHash) return;
+    this.lastTrackedHash = hash;
     await this.channel.track(payload);
   }
 
@@ -288,6 +266,7 @@ export class FamonRealtimeClient {
   }
 
   leaveRoom(): void {
+    this.lastTrackedHash = '';
     if (this.channel) {
       this.client.removeChannel(this.channel);
       this.channel = null;
