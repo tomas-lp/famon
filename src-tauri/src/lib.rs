@@ -195,60 +195,79 @@ fn spawn_activity_poller(app: AppHandle, state: AppState) {
 
 /// Lightweight cursor hit-tester using cached window geometry (updated via WindowEvent)
 /// so we avoid spamming synchronous AppKit geometry queries onto the macOS main thread.
+/// Also emits `famon://widget-hover` on hover state transitions so compact-widget translucency
+/// works reliably even while the window is unfocused or click-through is enabled.
 fn spawn_cursor_hit_tester(app: AppHandle, state: AppState) {
-    thread::spawn(move || loop {
-        thread::sleep(Duration::from_millis(90));
+    thread::spawn(move || {
+        let mut last_hovered = false;
+        loop {
+            thread::sleep(Duration::from_millis(90));
 
-        let (expanded, login_mode, click_through, currently_ignoring, hitbox, cached_geom) = {
-            let s = state.lock().unwrap();
-            (
-                s.expanded,
-                s.login_mode,
-                s.click_through_enabled,
-                s.is_ignoring_cursor,
-                s.hitbox,
-                s.cached_geom,
-            )
-        };
+            let (expanded, login_mode, click_through, currently_ignoring, hitbox, cached_geom) = {
+                let s = state.lock().unwrap();
+                (
+                    s.expanded,
+                    s.login_mode,
+                    s.click_through_enabled,
+                    s.is_ignoring_cursor,
+                    s.hitbox,
+                    s.cached_geom,
+                )
+            };
 
-        let Some(window) = app.get_webview_window("main") else {
-            continue;
-        };
+            let Some(window) = app.get_webview_window("main") else {
+                continue;
+            };
 
-        if login_mode || expanded || !click_through {
-            if currently_ignoring {
+            if login_mode || expanded {
+                if currently_ignoring {
+                    let _ = window.set_ignore_cursor_events(false);
+                    state.lock().unwrap().is_ignoring_cursor = false;
+                }
+                if last_hovered {
+                    last_hovered = false;
+                    let _ = app.emit("famon://widget-hover", false);
+                }
+                continue;
+            }
+
+            if !click_through && currently_ignoring {
                 let _ = window.set_ignore_cursor_events(false);
                 state.lock().unwrap().is_ignoring_cursor = false;
             }
-            continue;
-        }
 
-        let geom = match cached_geom {
-            Some(g) => g,
-            None => {
-                refresh_cached_geom(&window, &state);
+            let geom = match cached_geom {
+                Some(g) => g,
+                None => {
+                    refresh_cached_geom(&window, &state);
+                    continue;
+                }
+            };
+
+            let Ok(cursor) = window.cursor_position() else {
                 continue;
+            };
+
+            let local_x = (cursor.x - geom.x) / geom.scale;
+            let local_y = (cursor.y - geom.y) / geom.scale;
+            let w = geom.w / geom.scale;
+            let h = geom.h / geom.scale;
+
+            let in_window = local_x >= 0.0 && local_y >= 0.0 && local_x <= w && local_y <= h;
+            let in_house = in_window && point_in_house(local_x, local_y, hitbox);
+
+            if in_house != last_hovered {
+                last_hovered = in_house;
+                let _ = app.emit("famon://widget-hover", in_house);
             }
-        };
 
-        let Ok(cursor) = window.cursor_position() else {
-            continue;
-        };
-
-        let local_x = (cursor.x - geom.x) / geom.scale;
-        let local_y = (cursor.y - geom.y) / geom.scale;
-        let w = geom.w / geom.scale;
-        let h = geom.h / geom.scale;
-
-        let should_ignore = if local_x < 0.0 || local_y < 0.0 || local_x > w || local_y > h {
-            false
-        } else {
-            !point_in_house(local_x, local_y, hitbox)
-        };
-
-        if should_ignore != currently_ignoring {
-            let _ = window.set_ignore_cursor_events(should_ignore);
-            state.lock().unwrap().is_ignoring_cursor = should_ignore;
+            if click_through {
+                let should_ignore = in_window && !in_house;
+                if should_ignore != currently_ignoring {
+                    let _ = window.set_ignore_cursor_events(should_ignore);
+                    state.lock().unwrap().is_ignoring_cursor = should_ignore;
+                }
+            }
         }
     });
 }
@@ -415,6 +434,8 @@ pub fn run() {
     tauri::Builder::default()
         .manage(state.clone())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--autostart"]),
@@ -451,11 +472,13 @@ pub fn run() {
             let privacy = CheckMenuItemBuilder::with_id("privacy_pause", "Pausar detección (privacidad)")
                 .checked(false)
                 .build(app)?;
+            let check_updates =
+                MenuItemBuilder::with_id("check_updates", "Buscar actualizaciones").build(app)?;
             let sep2 = PredefinedMenuItem::separator(app)?;
             let quit = MenuItemBuilder::with_id("quit", "Salir de famon").build(app)?;
 
             let menu = MenuBuilder::new(app)
-                .items(&[&toggle_expand, &sep1, &always_top, &privacy, &sep2, &quit])
+                .items(&[&toggle_expand, &sep1, &always_top, &privacy, &check_updates, &sep2, &quit])
                 .build()?;
 
             let tray_state = state.clone();
@@ -531,6 +554,9 @@ pub fn run() {
                                 click_through_enabled: s.click_through_enabled,
                             },
                         );
+                    }
+                    "check_updates" => {
+                        let _ = app.emit("famon://check-updates", ());
                     }
                     "quit" => {
                         app.exit(0);

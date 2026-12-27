@@ -10,7 +10,11 @@ import {
   type FurnitureItem,
   type SeatPose,
 } from './houseLayout';
-import type { AvatarConfig, Direction } from '../types/famon';
+import { avatarCacheKey, type AvatarConfig, type Direction } from '../types/famon';
+import {
+  areStardewSpritesLoaded,
+  renderStardewAvatarCanvas,
+} from './stardewSprites';
 
 function parseHex(hex: string): [number, number, number] {
   const n = parseInt(hex.replace('#', ''), 16);
@@ -22,11 +26,6 @@ function rgbStr(r: number, g: number, b: number, a = 1): string {
   const cg = Math.max(0, Math.min(255, Math.round(g)));
   const cb = Math.max(0, Math.min(255, Math.round(b)));
   return a >= 1 ? `rgb(${cr},${cg},${cb})` : `rgba(${cr},${cg},${cb},${a})`;
-}
-
-function shade(hex: string, factor: number): string {
-  const [r, g, b] = parseHex(hex);
-  return rgbStr(r * factor, g * factor, b * factor);
 }
 
 function mixHex(hexA: string, hexB: string, t: number): string {
@@ -41,39 +40,48 @@ function makePixelTexture(canvas: HTMLCanvasElement): Texture {
   return tex;
 }
 
-/**
- * Builds the 16-bit Stardew Valley style empty room (240x208 native pixels):
- * warm honey-oak vertical timber back wall, rustic wooden frame with corner pegs,
- * warm horizontal floorboards with staggered seams and grain, and soft 3/4 wall shadow.
- */
-export function buildRoomShell(): { container: Container; texture: Texture } {
+function makeCanvas(w: number, h: number): {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  px: (x: number, y: number, w: number, h: number, col: string) => void;
+} {
   const canvas = document.createElement('canvas');
-  canvas.width = ROOM_NATIVE_W;
-  canvas.height = ROOM_NATIVE_H;
+  canvas.width = w;
+  canvas.height = h;
   const ctx = canvas.getContext('2d')!;
   ctx.imageSmoothingEnabled = false;
-
-  const px = (x: number, y: number, w: number, h: number, color: string) => {
-    ctx.fillStyle = color;
-    ctx.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
+  const px = (x: number, y: number, rw: number, rh: number, col: string) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(Math.floor(x), Math.floor(y), Math.floor(rw), Math.floor(rh));
   };
+  return { canvas, ctx, px };
+}
+
+/**
+ * Builds the 16-bit Stardew Valley 4-room house shell (304x240 native pixels):
+ *  - Top-Left  (Sala PC): warm honey-oak timber back wall + sunlit windows + honey-oak planks
+ *  - Top-Right (Dormitorio): cozy cream-sage striped wallpaper + birch planks
+ *  - Bot-Left  (Comedor): warm terracotta & sandstone checkered dining tiles
+ *  - Bot-Right (Sala de Estar): rich walnut-amber planks
+ */
+export function buildRoomShell(): { container: Container; texture: Texture } {
+  const { canvas, px } = makeCanvas(ROOM_NATIVE_W, ROOM_NATIVE_H);
 
   const innerX = FRAME_PX;
   const innerY = FRAME_PX;
   const innerW = GRID_COLS * TILE_PX;
-  const wallH = WALL_ROWS * TILE_PX;
+  const wallH = WALL_ROWS * TILE_PX; // 32px
   const floorY = innerY + wallH;
   const floorH = GRID_ROWS * TILE_PX;
 
   // 1. Outer rustic dark-wood cabin border (8px thick with 16-bit bevel)
-  px(0, 0, ROOM_NATIVE_W, ROOM_NATIVE_H, '#26140c'); // outer pixel outline
-  px(1, 1, ROOM_NATIVE_W - 2, ROOM_NATIVE_H - 2, '#6b3b1e'); // mid timber
-  px(2, 2, ROOM_NATIVE_W - 4, ROOM_NATIVE_H - 4, '#9a5b2c'); // warm highlight beam
-  px(2, ROOM_NATIVE_H - 4, ROOM_NATIVE_W - 4, 2, '#4a2612'); // bottom shade
-  px(ROOM_NATIVE_W - 4, 2, 2, ROOM_NATIVE_H - 4, '#4a2612'); // right shade
-  px(FRAME_PX - 1, FRAME_PX - 1, innerW + 2, wallH + floorH + 2, '#2b160d'); // inner border outline
+  px(0, 0, ROOM_NATIVE_W, ROOM_NATIVE_H, '#26140c');
+  px(1, 1, ROOM_NATIVE_W - 2, ROOM_NATIVE_H - 2, '#6b3b1e');
+  px(2, 2, ROOM_NATIVE_W - 4, ROOM_NATIVE_H - 4, '#9a5b2c');
+  px(2, ROOM_NATIVE_H - 4, ROOM_NATIVE_W - 4, 2, '#4a2612');
+  px(ROOM_NATIVE_W - 4, 2, 2, ROOM_NATIVE_H - 4, '#4a2612');
+  px(FRAME_PX - 1, FRAME_PX - 1, innerW + 2, wallH + floorH + 2, '#2b160d');
 
-  // Decorative wooden joints along the outer beam
   for (let x = 24; x < ROOM_NATIVE_W - 16; x += 28) {
     px(x, 1, 1, 6, '#3e2010');
     px(x + 1, 2, 1, 4, '#b8763e');
@@ -83,7 +91,6 @@ export function buildRoomShell(): { container: Container; texture: Texture } {
     px(1, y, 6, 1, '#3e2010');
     px(ROOM_NATIVE_W - 7, y, 6, 1, '#3e2010');
   }
-  // Corner timber pegs
   const corners = [
     [3, 3],
     [ROOM_NATIVE_W - 5, 3],
@@ -95,78 +102,163 @@ export function buildRoomShell(): { container: Container; texture: Texture } {
     px(cx, cy, 1, 1, '#d39554');
   }
 
-  // 2. Cozy Stardew vertical timber back wall (48px tall)
-  const wallPlankW = 8;
+  // 2. Back wall (32px tall) — split at x=10 between Sala PC and Dormitorio
+  const splitTopX = innerX + 10 * TILE_PX;
+
+  // 2a. Left back wall (Sala PC): warm vertical honey-oak planks
   const wallTones = ['#c98842', '#be7c39', '#d2934c', '#b77433'];
-  for (let i = 0; i < Math.ceil(innerW / wallPlankW); i++) {
-    const x = innerX + i * wallPlankW;
-    const w = Math.min(wallPlankW, innerX + innerW - x);
+  for (let i = 0; i < Math.ceil((splitTopX - innerX) / 8); i++) {
+    const x = innerX + i * 8;
+    const w = Math.min(8, splitTopX - x);
     const tone = wallTones[i % wallTones.length];
     px(x, innerY, w, wallH, tone);
-    // Plank seam on right edge
     px(x + w - 1, innerY, 1, wallH, '#7d4821');
-    // Warm sunlit left highlight
     px(x, innerY, 1, wallH, mixHex(tone, '#f4cf8e', 0.28));
-    // Subtle wood grain knots
-    const grainY = innerY + 8 + ((i * 13) % 24);
-    px(x + 2, grainY, 2, 1, '#8c5124');
-    px(x + 3, grainY + 6, 1, 3, '#a6642c');
   }
 
-  // Top crown molding under ceiling beam
+  // 2b. Right back wall (Dormitorio): cozy cream & sage vertical striped wallpaper
+  for (let x = splitTopX; x < innerX + innerW; x += 4) {
+    const w = Math.min(4, innerX + innerW - x);
+    const isStripe = Math.floor((x - splitTopX) / 4) % 2 === 0;
+    px(x, innerY, w, wallH, isStripe ? '#e4dec2' : '#d5d6b2');
+  }
+  // Vertical timber divider cap on back wall at x=10
+  px(splitTopX + 4, innerY, 8, wallH, '#5c3116');
+  px(splitTopX + 5, innerY, 6, wallH, '#8a5027');
+  px(splitTopX + 5, innerY, 1, wallH, '#c98842');
+  px(splitTopX + 4, innerY, 1, wallH, '#2b160d');
+  px(splitTopX + 11, innerY, 1, wallH, '#2b160d');
+
+  // Crown molding & wooden baseboard along entire back wall
   px(innerX, innerY, innerW, 2, '#5e3319');
-  px(innerX, innerY + 2, innerW, 2, '#8a5027');
-  px(innerX, innerY + 4, innerW, 1, '#e0a965');
-
-  // Cozy wooden wainscot / baseboard trim along bottom of back wall
-  const baseY = floorY - 9;
+  px(innerX, innerY + 2, innerW, 1, '#a66531');
+  const baseY = floorY - 7;
   px(innerX, baseY, innerW, 1, '#4b2713');
-  px(innerX, baseY + 1, innerW, 2, '#a86732');
-  px(innerX, baseY + 3, innerW, 5, '#7c4520');
-  px(innerX, baseY + 8, innerW, 1, '#3b1e0e');
-  // Subtle vertical baseboard segments
-  for (let x = innerX + 16; x < innerX + innerW; x += 16) {
-    px(x, baseY + 3, 1, 5, '#593016');
+  px(innerX, baseY + 1, innerW, 1, '#a86732');
+  px(innerX, baseY + 2, innerW, 4, '#7c4520');
+  px(innerX, baseY + 6, innerW, 1, '#3b1e0e');
+
+  // Cozy sunlit Stardew windows on back wall
+  const drawWindow = (wx: number, wy: number) => {
+    px(wx, wy, 20, 16, '#3b1e0e');
+    px(wx + 1, wy + 1, 18, 14, '#9a5b2c');
+    px(wx + 2, wy + 2, 16, 11, '#7dd3fc');
+    px(wx + 2, wy + 2, 16, 4, '#bae6fd');
+    px(wx + 2, wy + 10, 16, 3, '#65a30d'); // distant green hills
+    px(wx + 4, wy + 4, 4, 2, '#ffffff'); // tiny cloud
+    px(wx + 9, wy + 2, 2, 11, '#8a5027'); // vertical mullion
+    px(wx + 2, wy + 7, 16, 2, '#8a5027'); // horizontal mullion
+    px(wx - 1, wy + 14, 22, 2, '#b87439'); // wooden sill
+    px(wx - 1, wy + 16, 22, 1, '#3b1e0e');
+  };
+  drawWindow(innerX + 30, innerY + 5);
+  drawWindow(innerX + 102, innerY + 5);
+  drawWindow(innerX + 214, innerY + 5);
+
+  // 3. Per-Room Flooring (18x12 tiles)
+  const drawPlanksRect = (
+    x0: number,
+    y0: number,
+    w: number,
+    h: number,
+    tones: string[],
+    seamCol: string,
+    hiCol: string,
+  ) => {
+    const plankH = 8;
+    for (let row = 0; row < Math.ceil(h / plankH); row++) {
+      const y = y0 + row * plankH;
+      const rh = Math.min(plankH, y0 + h - y);
+      const tone = tones[row % tones.length];
+      px(x0, y, w, rh, tone);
+      px(x0, y, w, 1, mixHex(tone, hiCol, 0.28));
+      px(x0, y + rh - 1, w, 1, seamCol);
+
+      const offset = (row % 3) * 14 + 10;
+      for (let x = x0 + offset; x < x0 + w - 3; x += 36) {
+        px(x, y, 1, rh, seamCol);
+        if (rh >= 6) {
+          px(x - 2, y + 2, 1, 1, seamCol);
+          px(x + 2, y + 5, 1, 1, seamCol);
+        }
+      }
+      for (let g = 0; g < 3; g++) {
+        const gx = x0 + ((row * 31 + g * 47) % Math.max(4, w - 6)) + 2;
+        const gy = y + 2 + ((row + g) % Math.max(1, rh - 3));
+        px(gx, gy, 3, 1, mixHex(tone, seamCol, 0.25));
+      }
+    }
+  };
+
+  // 3a. Top-Left: Sala PC (x 0..10, y 0..6) — warm honey-oak planks
+  drawPlanksRect(
+    innerX,
+    floorY,
+    11 * TILE_PX,
+    7 * TILE_PX,
+    ['#d99b52', '#cf8f46', '#e0a55c', '#c8863e'],
+    '#995c29',
+    '#f7d99c',
+  );
+
+  // 3b. Top-Right: Dormitorio (x 10..17, y 0..6) — cozy light birch planks
+  drawPlanksRect(
+    innerX + 10 * TILE_PX,
+    floorY,
+    8 * TILE_PX,
+    7 * TILE_PX,
+    ['#e5c690', '#dcba80', '#ebd09e', '#d6b276'],
+    '#a67f48',
+    '#fff4d6',
+  );
+
+  // 3c. Bottom-Left: Comedor (x 0..9, y 6..11) — warm terracotta & sandstone checkered tiles
+  const dinY = floorY + 6 * TILE_PX;
+  for (let gx = 0; gx < 10; gx++) {
+    for (let gy = 0; gy < 6; gy++) {
+      const tx = innerX + gx * TILE_PX;
+      const ty = dinY + gy * TILE_PX;
+      const warm = (gx + gy) % 2 === 0;
+      const base = warm ? '#e6c594' : '#d29e68';
+      px(tx, ty, TILE_PX, TILE_PX, base);
+      px(tx, ty, TILE_PX, 1, mixHex(base, '#fff4dc', 0.35));
+      px(tx, ty, 1, TILE_PX, mixHex(base, '#fff4dc', 0.22));
+      px(tx, ty + TILE_PX - 1, TILE_PX, 1, '#9c6b3b');
+      px(tx + TILE_PX - 1, ty, 1, TILE_PX, '#9c6b3b');
+    }
   }
 
-  // 3. Warm honey-oak horizontal floorboards (14x9 tiles, 8px plank height)
-  const plankH = 8;
-  const floorTones = ['#d99b52', '#cf8f46', '#e0a55c', '#c8863e'];
-  for (let row = 0; row < floorH / plankH; row++) {
-    const y = floorY + row * plankH;
-    const tone = floorTones[row % floorTones.length];
-    px(innerX, y, innerW, plankH, tone);
-    // Top warm highlight & bottom seam
-    px(innerX, y, innerW, 1, mixHex(tone, '#f7d99c', 0.3));
-    px(innerX, y + plankH - 1, innerW, 1, '#995c29');
+  // 3d. Bottom-Right: Sala de Estar (x 9..17, y 6..11) — rich warm amber-walnut planks
+  drawPlanksRect(
+    innerX + 9 * TILE_PX,
+    dinY,
+    9 * TILE_PX,
+    6 * TILE_PX,
+    ['#c98340', '#be7836', '#d18e4a', '#b67030'],
+    '#82491d',
+    '#f2c583',
+  );
 
-    // Staggered vertical plank joints
-    const offset = (row % 3) * 16 + 12;
-    for (let x = innerX + offset; x < innerX + innerW - 4; x += 40) {
-      px(x, y, 1, plankH, '#8c5123');
-      // Tiny nail pixels on either side of seam
-      px(x - 2, y + 2, 1, 1, '#7a451d');
-      px(x - 2, y + 5, 1, 1, '#7a451d');
-      px(x + 2, y + 2, 1, 1, '#7a451d');
-      px(x + 2, y + 5, 1, 1, '#7a451d');
-    }
+  // Warm wooden threshold strips inside doorways
+  const drawThresholdH = (gx: number, gy: number, tiles: number) => {
+    const tx = innerX + gx * TILE_PX;
+    const ty = floorY + gy * TILE_PX + 4;
+    px(tx, ty, tiles * TILE_PX, 8, '#9a5b2c');
+    px(tx, ty, tiles * TILE_PX, 1, '#4b2713');
+    px(tx, ty + 1, tiles * TILE_PX, 1, '#d99b52');
+    px(tx, ty + 7, tiles * TILE_PX, 1, '#4b2713');
+  };
+  drawThresholdH(4, 6, 2);
+  drawThresholdH(13, 6, 2);
 
-    // Subtle wood grain speckles
-    for (let g = 0; g < 5; g++) {
-      const gx = innerX + ((row * 37 + g * 43) % (innerW - 8)) + 3;
-      const gy = y + 2 + ((row + g) % 4);
-      px(gx, gy, 3 + (g % 3), 1, mixHex(tone, '#8f5525', 0.28));
-    }
-  }
+  // Soft 3/4 ambient shadows along outer edges & back wall
+  px(innerX, floorY, innerW, 3, 'rgba(38, 20, 12, 0.26)');
+  px(innerX, floorY + 3, innerW, 2, 'rgba(38, 20, 12, 0.10)');
+  px(innerX, floorY, 2, floorH, 'rgba(38, 20, 12, 0.20)');
+  px(innerX + innerW - 2, floorY, 2, floorH, 'rgba(38, 20, 12, 0.20)');
 
-  // Soft 3/4 ambient shadows along top wall & side walls
-  px(innerX, floorY, innerW, 3, 'rgba(38, 20, 12, 0.28)');
-  px(innerX, floorY + 3, innerW, 2, 'rgba(38, 20, 12, 0.12)');
-  px(innerX, floorY, 2, floorH, 'rgba(38, 20, 12, 0.22)');
-  px(innerX + innerW - 2, floorY, 2, floorH, 'rgba(38, 20, 12, 0.22)');
-
-  // Subtle Stardew-style warm wooden threshold notch at bottom center
-  const doorW = 28;
+  // Bottom entrance wooden threshold notch
+  const doorW = 32;
   const doorX = Math.floor((ROOM_NATIVE_W - doorW) / 2);
   px(doorX, ROOM_NATIVE_H - FRAME_PX, doorW, FRAME_PX - 1, '#8c5025');
   px(doorX + 1, ROOM_NATIVE_H - FRAME_PX, doorW - 2, 2, '#c88642');
@@ -177,7 +269,6 @@ export function buildRoomShell(): { container: Container; texture: Texture } {
   const sprite = new Sprite(texture);
   const container = new Container();
 
-  // Soft floating shadow directly beneath the room
   const shadow = new Graphics();
   shadow.roundRect(3, 5, ROOM_NATIVE_W - 2, ROOM_NATIVE_H - 1, 4);
   shadow.fill({ color: 0x120a06, alpha: 0.42 });
@@ -192,6 +283,22 @@ export interface FurnitureVisual {
   texture?: Texture;
 }
 
+const BED_PALETTES = [
+  { main: '#b83b3b', light: '#de5b5b', dark: '#7c2020' }, // Crimson quilt
+  { main: '#3f8249', light: '#62ab6c', dark: '#24522b' }, // Forest green quilt
+  { main: '#3c67a8', light: '#608fd4', dark: '#22406e' }, // Indigo blue quilt
+  { main: '#cc8f2b', light: '#ebb654', dark: '#8c5c12' }, // Mustard gold quilt
+] as const;
+
+const PUFF_PALETTES = [
+  { main: '#cc4b3e', light: '#eb7467', dark: '#8a2920' }, // Terracotta
+  { main: '#db9c28', light: '#f5c256', dark: '#946210' }, // Mustard
+  { main: '#4f915a', light: '#76ba81', dark: '#2d5c35' }, // Sage
+  { main: '#4876b0', light: '#709ed6', dark: '#2a4a73' }, // Slate blue
+  { main: '#8f4d87', light: '#b874b0', dark: '#5c2b56' }, // Plum
+  { main: '#2f8a84', light: '#54b3ad', dark: '#1b5753' }, // Warm teal
+] as const;
+
 /**
  * Builds 16-bit Stardew Valley style furniture sprites in native pixel space (16px per tile).
  */
@@ -200,34 +307,83 @@ export function buildFurniture(item: FurnitureItem): FurnitureVisual {
   const hTiles = item.h ?? 1;
   const container = new Container();
 
+  // ── INTERIOR HORIZONTAL WOODEN PARTITION WALL ──
+  if (item.kind === 'wall_h') {
+    const W = wTiles * TILE_PX;
+    const H = TILE_PX + 6; // rises 6px above tile for crisp 3/4 wall depth
+    const { canvas, px } = makeCanvas(W, H);
+
+    // Shadow cast onto the floor below
+    px(0, H - 2, W, 2, 'rgba(38, 20, 12, 0.25)');
+    // Outer outline
+    px(0, 0, W, H - 2, '#2b160d');
+    // Top timber beam cap
+    px(1, 1, W - 2, 5, '#8a5027');
+    px(1, 1, W - 2, 2, '#c88642');
+    px(1, 5, W - 2, 1, '#4b2713');
+    // Front paneling face
+    px(1, 6, W - 2, 11, '#b87439');
+    for (let x = 8; x < W - 2; x += 8) {
+      px(x, 6, 1, 11, '#854c22');
+      px(x + 1, 6, 1, 11, '#d39554');
+    }
+    // Baseboard trim
+    px(1, 16, W - 2, 3, '#6b3b1e');
+    px(1, 16, W - 2, 1, '#9a5b2c');
+    // Doorway endcaps
+    px(1, 1, 2, H - 4, '#5c3116');
+    px(W - 3, 1, 2, H - 4, '#5c3116');
+
+    const texture = makePixelTexture(canvas);
+    const sprite = new Sprite(texture);
+    sprite.position.set(0, -6);
+    container.addChild(sprite);
+    return { container, texture };
+  }
+
+  // ── INTERIOR VERTICAL WOODEN PARTITION BEAM ──
+  if (item.kind === 'wall_v') {
+    const W = TILE_PX;
+    const H = hTiles * TILE_PX;
+    const { canvas, px } = makeCanvas(W, H);
+
+    // Right-side drop shadow
+    px(12, 1, 3, H - 1, 'rgba(38, 20, 12, 0.24)');
+    // Centered 8px timber wall beam (x = 4..11)
+    px(4, 0, 8, H, '#2b160d');
+    px(5, 0, 6, H, '#8a5027');
+    px(5, 0, 2, H, '#c88642');
+    px(10, 0, 1, H, '#5c3116');
+    // Subtle wood plank joints along vertical beam
+    for (let y = 12; y < H - 4; y += 16) {
+      px(5, y, 6, 1, '#5c3116');
+      px(5, y + 1, 6, 1, '#b57138');
+    }
+    // Bottom end-cap face
+    px(4, H - 4, 8, 4, '#2b160d');
+    px(5, H - 3, 6, 2, '#6b3b1e');
+
+    const texture = makePixelTexture(canvas);
+    container.addChild(new Sprite(texture));
+    return { container, texture };
+  }
+
+  // ── WOVEN RUGS (LAN / BEDROOM / DINING / LOUNGE) ──
   if (item.kind === 'lan_rug') {
     const W = wTiles * TILE_PX;
     const H = hTiles * TILE_PX;
-    const canvas = document.createElement('canvas');
-    canvas.width = W;
-    canvas.height = H;
-    const ctx = canvas.getContext('2d')!;
-    ctx.imageSmoothingEnabled = false;
-    const px = (x: number, y: number, w: number, h: number, col: string) => {
-      ctx.fillStyle = col;
-      ctx.fillRect(x, y, w, h);
-    };
+    const { canvas, px } = makeCanvas(W, H);
 
-    // Cozy Stardew woven burgundy & warm gold LAN rug with fringe tassels
-    px(2, 1, W - 4, H - 2, '#5a1e24'); // outer dark trim
-    px(3, 2, W - 6, H - 4, '#8f3138'); // burgundy body
-    px(5, 4, W - 10, H - 8, '#d9a452'); // gold woven border
-    px(6, 5, W - 12, H - 10, '#74262d'); // deep inner weave
-
-    // Subtle woven diamond accents
+    px(2, 1, W - 4, H - 2, '#5a1e24');
+    px(3, 2, W - 6, H - 4, '#8f3138');
+    px(5, 4, W - 10, H - 8, '#d9a452');
+    px(6, 5, W - 12, H - 10, '#74262d');
     for (let gx = 10; gx < W - 12; gx += 12) {
       for (let gy = 9; gy < H - 11; gy += 12) {
         px(gx, gy, 2, 2, '#a33c43');
         px(gx + 1, gy + 1, 1, 1, '#c88342');
       }
     }
-
-    // Little cream fringe tassels on left & right edges
     for (let y = 3; y < H - 3; y += 3) {
       px(0, y, 2, 1, '#f3d8a4');
       px(W - 2, y, 2, 1, '#f3d8a4');
@@ -238,135 +394,200 @@ export function buildFurniture(item: FurnitureItem): FurnitureVisual {
     return { container, texture };
   }
 
-  if (item.kind === 'lan_desk') {
-    // 5-tile long sturdy wooden LAN party table with 5 glowing 16-bit PCs, keyboards & mice
+  if (item.kind === 'bedroom_rug') {
     const W = wTiles * TILE_PX;
-    const H = TILE_PX + 12; // extra 12px above tile top for monitors rising in 3/4 view
-    const canvas = document.createElement('canvas');
-    canvas.width = W;
-    canvas.height = H;
-    const ctx = canvas.getContext('2d')!;
-    ctx.imageSmoothingEnabled = false;
-    const px = (x: number, y: number, w: number, h: number, col: string) => {
-      ctx.fillStyle = col;
-      ctx.fillRect(x, y, w, h);
-    };
+    const H = hTiles * TILE_PX;
+    const { canvas, px } = makeCanvas(W, H);
 
-    const deskY = 10;
-    // Ground shadow under table
-    px(1, H - 3, W - 2, 3, 'rgba(38, 20, 12, 0.35)');
-    // Table legs
-    px(2, deskY + 11, 3, 6, '#3b1e0e');
-    px(3, deskY + 11, 1, 5, '#6b3b1e');
-    px(W - 5, deskY + 11, 3, 6, '#3b1e0e');
-    px(W - 4, deskY + 11, 1, 5, '#6b3b1e');
-    px(Math.floor(W / 2) - 1, deskY + 11, 3, 6, '#3b1e0e');
-
-    // Wooden desk top + front apron (3/4 oblique)
-    px(0, deskY, W, 14, '#2b160d'); // outline
-    px(1, deskY + 1, W - 2, 9, '#b87439'); // oak tabletop
-    px(1, deskY + 1, W - 2, 1, '#df9f57'); // sunlit top edge
-    px(1, deskY + 9, W - 2, 1, '#8c5123'); // front bevel
-    px(1, deskY + 10, W - 2, 3, '#7a441e'); // front apron
-
-    // Draw 5 individual 16-bit PC stations along the table!
-    const screenColors = ['#38bdf8', '#4ade80', '#c084fc', '#fb923c', '#f472b6'];
-    for (let i = 0; i < wTiles; i++) {
-      const sx = i * TILE_PX;
-      const scrColor = screenColors[(i + item.y) % screenColors.length];
-
-      // Desk plank seam
-      if (i > 0) px(sx, deskY + 1, 1, 9, '#9a5b2c');
-
-      // Monitor stand
-      px(sx + 6, deskY + 1, 4, 2, '#1e293b');
-      px(sx + 7, deskY - 1, 2, 2, '#334155');
-
-      // 16-bit monitor casing (sits above desk top)
-      px(sx + 2, deskY - 10, 12, 10, '#1a120f'); // dark outline
-      px(sx + 3, deskY - 9, 10, 8, '#475569'); // bezel
-      px(sx + 4, deskY - 8, 8, 6, '#0f172a'); // screen dark bg
-      // Glowing pixel game graphics on screen
-      px(sx + 5, deskY - 7, 6, 4, scrColor);
-      px(sx + 5, deskY - 7, 2, 1, '#ffffff');
-      // Tiny green power LED
-      px(sx + 11, deskY - 2, 1, 1, '#4ade80');
-
-      // Keyboard & mouse on desk
-      px(sx + 3, deskY + 4, 8, 3, '#1e293b');
-      px(sx + 4, deskY + 5, 6, 1, '#94a3b8');
-      px(sx + 12, deskY + 5, 2, 2, '#334155');
-      px(sx + 12, deskY + 5, 1, 1, scrColor);
+    px(4, 3, W - 8, H - 6, '#5c6b57');
+    px(5, 4, W - 10, H - 8, '#93a688');
+    px(7, 6, W - 14, H - 12, '#efe5c8');
+    px(8, 7, W - 16, H - 14, '#7d9474');
+    for (let y = 5; y < H - 5; y += 3) {
+      px(2, y, 2, 1, '#efe5c8');
+      px(W - 4, y, 2, 1, '#efe5c8');
     }
-
-    // Little cozy mug on the far right corner
-    px(W - 4, deskY + 2, 3, 3, '#fff8e6');
-    px(W - 3, deskY + 2, 1, 1, '#7c2d12');
-
-    const texture = makePixelTexture(canvas);
-    const sprite = new Sprite(texture);
-    sprite.position.set(0, -12); // rise above tile top
-    const animated = new Graphics();
-    animated.position.set(0, -12);
-    container.addChild(sprite, animated);
-    return { container, animated, texture };
-  }
-
-  if (item.kind === 'lan_chair') {
-    const W = TILE_PX;
-    const H = TILE_PX;
-    const canvas = document.createElement('canvas');
-    canvas.width = W;
-    canvas.height = H;
-    const ctx = canvas.getContext('2d')!;
-    ctx.imageSmoothingEnabled = false;
-    const px = (x: number, y: number, w: number, h: number, col: string) => {
-      ctx.fillStyle = col;
-      ctx.fillRect(x, y, w, h);
-    };
-
-    // Cute 16-bit low-back ergonomic LAN gaming stool/chair
-    px(3, 12, 10, 3, 'rgba(38, 20, 12, 0.32)'); // shadow
-    // Wheel base & stem
-    px(4, 12, 8, 2, '#27272a');
-    px(7, 10, 2, 3, '#18181b');
-    // Seat cushion (charcoal with warm crimson trim so avatars sit visibly on it)
-    px(3, 5, 10, 6, '#1a120f'); // outline
-    px(4, 6, 8, 4, '#3f3f46'); // seat
-    px(5, 6, 6, 2, '#52525b'); // highlight
-    px(4, 9, 8, 1, '#dc2626'); // red gaming accent stripe
 
     const texture = makePixelTexture(canvas);
     container.addChild(new Sprite(texture));
     return { container, texture };
   }
 
-  if (item.kind === 'lan_switch') {
-    // Cozy wooden crate holding the LAN Party Ethernet switch/router with blinking LEDs!
-    const W = TILE_PX;
-    const H = TILE_PX + 6;
-    const canvas = document.createElement('canvas');
-    canvas.width = W;
-    canvas.height = H;
-    const ctx = canvas.getContext('2d')!;
-    ctx.imageSmoothingEnabled = false;
-    const px = (x: number, y: number, w: number, h: number, col: string) => {
-      ctx.fillStyle = col;
-      ctx.fillRect(x, y, w, h);
-    };
+  if (item.kind === 'dining_rug') {
+    const W = wTiles * TILE_PX;
+    const H = hTiles * TILE_PX;
+    const { canvas, px } = makeCanvas(W, H);
 
-    // Wooden side crate
+    px(2, 2, W - 4, H - 4, '#6e3b1e');
+    px(3, 3, W - 6, H - 6, '#c76d44');
+    px(5, 5, W - 10, H - 10, '#f3deb3');
+    px(6, 6, W - 12, H - 12, '#b55b35');
+    for (let x = 9; x < W - 10; x += 8) {
+      px(x, 7, 3, 1, '#e8be7d');
+      px(x, H - 8, 3, 1, '#e8be7d');
+    }
+
+    const texture = makePixelTexture(canvas);
+    container.addChild(new Sprite(texture));
+    return { container, texture };
+  }
+
+  if (item.kind === 'lounge_rug') {
+    const W = wTiles * TILE_PX;
+    const H = hTiles * TILE_PX;
+    const { canvas, px } = makeCanvas(W, H);
+
+    px(2, 1, W - 4, H - 2, '#6b421f');
+    px(3, 2, W - 6, H - 4, '#e8cf99');
+    px(5, 4, W - 10, H - 8, '#c77c32');
+    px(6, 5, W - 12, H - 10, '#f3e1b8');
+    for (let gx = 12; gx < W - 12; gx += 14) {
+      for (let gy = 10; gy < H - 10; gy += 14) {
+        px(gx, gy, 4, 2, '#d9a452');
+        px(gx + 1, gy - 1, 2, 4, '#d9a452');
+      }
+    }
+    for (let y = 3; y < H - 3; y += 3) {
+      px(0, y, 2, 1, '#fff5dc');
+      px(W - 2, y, 2, 1, '#fff5dc');
+    }
+
+    const texture = makePixelTexture(canvas);
+    container.addChild(new Sprite(texture));
+    return { container, texture };
+  }
+
+  // ── SALA PC FURNITURE (SINGLE DOUBLE-WIDE FACE-TO-FACE LAN TABLE + TUCKED CHAIRS) ──
+  if (item.kind === 'lan_desk') {
+    // 5x2 tiles = 80x32 native pixels, with 10 back-to-back monitors down the center spine!
+    const W = wTiles * TILE_PX;
+    const H = hTiles * TILE_PX + 4; // 36px (rises 2px above tile top for clean bezel)
+    const { canvas, px } = makeCanvas(W, H);
+
+    const tableTop = 2;
+    const tableBodyH = H - 7; // 29px tabletop + apron
+
+    // Ground shadow & glowing PC towers tucked under the table
+    px(1, H - 3, W - 2, 3, 'rgba(38, 20, 12, 0.35)');
+    // Table legs
+    px(2, H - 7, 3, 6, '#2b160d');
+    px(3, H - 6, 1, 4, '#6b3b1e');
+    px(W - 5, H - 7, 3, 6, '#2b160d');
+    px(W - 4, H - 6, 1, 4, '#6b3b1e');
+    // Subtle glowing LAN PC tower peeking underneath left-center
+    px(18, H - 6, 8, 5, '#1e293b');
+    px(19, H - 5, 6, 3, '#334155');
+    px(20, H - 4, 2, 1, '#38bdf8');
+    px(23, H - 4, 1, 1, '#f43f5e');
+
+    // Sturdy double-wide oak tabletop + front apron
+    px(0, tableTop, W, tableBodyH, '#2b160d');
+    px(1, tableTop + 1, W - 2, tableBodyH - 5, '#b87439');
+    px(1, tableTop + 1, W - 2, 1, '#df9f57'); // top highlight
+    // Center seam where the two LAN tables meet back-to-back
+    px(1, tableTop + 12, W - 2, 1, '#8c5123');
+    px(1, tableTop + 13, W - 2, 1, '#cfa062');
+    // Front edge bevel & apron
+    px(1, tableTop + tableBodyH - 4, W - 2, 3, '#7a441e');
+
+    const screenColors = ['#38bdf8', '#4ade80', '#c084fc', '#fb923c', '#f472b6'];
+    for (let i = 0; i < wTiles; i++) {
+      const sx = i * TILE_PX;
+      const scrColor = screenColors[(i + 1) % screenColors.length];
+      if (i > 0) px(sx, tableTop + 1, 1, tableBodyH - 5, '#9a5b2c');
+
+      // ── TOP PLAYER STATION (facing DOWN at the table) ──
+      // Keyboard & mouse along top edge
+      px(sx + 3, tableTop + 2, 8, 3, '#1e293b');
+      px(sx + 4, tableTop + 3, 6, 1, '#94a3b8');
+      px(sx + 12, tableTop + 3, 2, 2, '#334155');
+
+      // Top monitor BACKS (facing top players, backs visible in center spine!)
+      px(sx + 2, tableTop + 5, 12, 7, '#1a120f');
+      px(sx + 3, tableTop + 6, 10, 5, '#475569');
+      px(sx + 4, tableTop + 7, 8, 3, '#334155'); // rear casing panel
+      px(sx + 6, tableTop + 8, 4, 1, '#64748b'); // rear vent highlight
+
+      // ── BOTTOM PLAYER STATION (facing UP at the table) ──
+      // Bottom monitor FRONTS (back-to-back right in front of top monitors!)
+      px(sx + 2, tableTop + 11, 12, 10, '#1a120f');
+      px(sx + 3, tableTop + 12, 10, 8, '#475569');
+      px(sx + 4, tableTop + 13, 8, 6, '#0f172a');
+      px(sx + 5, tableTop + 14, 6, 4, scrColor);
+      px(sx + 5, tableTop + 14, 2, 1, '#ffffff');
+      px(sx + 11, tableTop + 19, 1, 1, '#4ade80'); // power LED
+
+      // Bottom keyboard & mouse right at the front edge
+      px(sx + 3, tableTop + 22, 8, 3, '#1e293b');
+      px(sx + 4, tableTop + 23, 6, 1, '#94a3b8');
+      px(sx + 12, tableTop + 23, 2, 2, '#334155');
+      px(sx + 12, tableTop + 23, 1, 1, scrColor);
+    }
+
+    // Little LAN party drinks / mugs between stations
+    px(14, tableTop + 10, 2, 3, '#22c55e'); // soda bottle
+    px(46, tableTop + 22, 2, 3, '#ef4444'); // soda can
+    px(W - 4, tableTop + 2, 3, 3, '#fff8e6'); // mug
+
+    const texture = makePixelTexture(canvas);
+    const sprite = new Sprite(texture);
+    sprite.position.set(0, -2);
+    const animated = new Graphics();
+    animated.position.set(0, -2);
+    container.addChild(sprite, animated);
+    return { container, animated, texture };
+  }
+
+  if (item.kind === 'lan_chair') {
+    const facing = item.facing ?? 'up';
+    const { canvas, px } = makeCanvas(TILE_PX, TILE_PX + 6);
+
+    if (facing === 'down') {
+      // Top-row gaming chair tucked downward (+5px) right up against the LAN table
+      px(3, 15, 10, 3, 'rgba(38, 20, 12, 0.30)');
+      // Tall ergonomic backrest behind the top player
+      px(3, 4, 10, 8, '#1a120f');
+      px(4, 5, 8, 6, '#27272a');
+      px(5, 6, 6, 4, '#3f3f46');
+      px(5, 5, 6, 1, '#dc2626'); // red gaming accent at top of backrest
+      // Seat cushion tucked near table edge
+      px(3, 11, 10, 6, '#1a120f');
+      px(4, 12, 8, 4, '#3f3f46');
+      px(5, 12, 6, 2, '#52525b');
+      const texture = makePixelTexture(canvas);
+      const sprite = new Sprite(texture);
+      sprite.position.set(0, 2);
+      container.addChild(sprite);
+      return { container, texture };
+    }
+
+    // Bottom-row gaming chair tucked upward (-5px) right under the front edge of the LAN table
+    px(3, 12, 10, 3, 'rgba(38, 20, 12, 0.30)');
+    px(4, 12, 8, 2, '#27272a');
+    px(7, 10, 2, 3, '#18181b');
+    px(3, 5, 10, 6, '#1a120f');
+    px(4, 6, 8, 4, '#3f3f46');
+    px(5, 6, 6, 2, '#52525b');
+    px(4, 9, 8, 1, '#dc2626');
+
+    const texture = makePixelTexture(canvas);
+    const sprite = new Sprite(texture);
+    sprite.position.set(0, -5);
+    container.addChild(sprite);
+    return { container, texture };
+  }
+
+  if (item.kind === 'lan_switch') {
+    const { canvas, px } = makeCanvas(TILE_PX, TILE_PX + 6);
     px(1, 6, 14, 15, '#2b160d');
     px(2, 7, 12, 13, '#9a5b2c');
     px(2, 7, 12, 2, '#cf8f46');
     px(3, 11, 10, 1, '#6b3b1e');
     px(3, 15, 10, 1, '#6b3b1e');
 
-    // LAN Switch router box on top
     px(2, 2, 12, 6, '#1a120f');
     px(3, 3, 10, 4, '#334155');
     px(4, 3, 8, 1, '#64748b');
-    // Tiny twin antennas
     px(4, 0, 1, 3, '#1e293b');
     px(11, 0, 1, 3, '#1e293b');
 
@@ -379,10 +600,337 @@ export function buildFurniture(item: FurnitureItem): FurnitureVisual {
     return { container, animated, texture };
   }
 
+  // ── DORMITORIO: COZY STARDEW SINGLE BED (FRAME + TUCKED QUILT OVERLAY) ──
+  if (item.kind === 'bed_frame') {
+    const W = 20;
+    const H = 36;
+    const { canvas, px } = makeCanvas(W, H);
+
+    // Soft ground shadow
+    px(1, 33, 18, 3, 'rgba(38, 20, 12, 0.32)');
+    // Wooden bed frame outline & headboard
+    px(1, 0, 18, 34, '#2b160d');
+    px(2, 1, 16, 7, '#7a441e'); // headboard
+    px(2, 1, 16, 2, '#b87439'); // headboard sunlit top
+    px(2, 0, 3, 3, '#2b160d'); // left post outline
+    px(3, 1, 1, 2, '#df9f57');
+    px(15, 0, 3, 3, '#2b160d'); // right post outline
+    px(16, 1, 1, 2, '#df9f57');
+
+    // Side wooden rails & cream sheet mattress
+    px(2, 8, 16, 23, '#9a5b2c');
+    px(3, 8, 14, 22, '#f5ecd4');
+    px(3, 8, 14, 1, '#d9ccb0');
+
+    // Plump white pillow
+    px(4, 9, 12, 7, '#cbbda0');
+    px(4, 8, 12, 7, '#fffdf7');
+    px(5, 9, 10, 2, '#ffffff');
+    px(6, 13, 8, 1, '#e6dcc5');
+
+    // Footboard base
+    px(2, 30, 16, 3, '#6b3b1e');
+    px(2, 30, 16, 1, '#a66531');
+
+    const texture = makePixelTexture(canvas);
+    const sprite = new Sprite(texture);
+    sprite.position.set(-2, -4);
+    container.addChild(sprite);
+    return { container, texture };
+  }
+
+  if (item.kind === 'bed_quilt') {
+    const W = 20;
+    const H = 36;
+    const pal = BED_PALETTES[(item.variant ?? 0) % BED_PALETTES.length];
+    const { canvas, px } = makeCanvas(W, H);
+
+    // Folded cream sheet cuff at top of quilt (y = 17..19)
+    px(2, 16, 16, 15, '#2b160d');
+    px(3, 17, 14, 2, '#fff9eb');
+    px(3, 19, 14, 1, '#d6c8aa');
+
+    // Quilted blanket body covering sleeper's torso & legs (y = 20..29)
+    px(3, 20, 14, 10, pal.main);
+    px(3, 20, 14, 2, pal.light);
+    px(3, 28, 14, 2, pal.dark);
+    // Cozy quilted stitching pattern
+    px(6, 23, 2, 2, pal.light);
+    px(12, 23, 2, 2, pal.light);
+    px(9, 25, 2, 2, pal.light);
+    px(3, 20, 1, 10, pal.dark);
+    px(16, 20, 1, 10, pal.dark);
+
+    // Wooden footboard rail over blanket bottom
+    px(1, 30, 18, 4, '#2b160d');
+    px(2, 31, 16, 2, '#8a5027');
+    px(2, 31, 16, 1, '#c88642');
+
+    const texture = makePixelTexture(canvas);
+    const sprite = new Sprite(texture);
+    sprite.position.set(-2, -4);
+    container.addChild(sprite);
+    return { container, texture };
+  }
+
+  if (item.kind === 'nightstand') {
+    const { canvas, px } = makeCanvas(TILE_PX, TILE_PX + 4);
+    px(2, 17, 12, 3, 'rgba(38, 20, 12, 0.28)');
+    px(2, 6, 12, 12, '#2b160d');
+    px(3, 7, 10, 4, '#b87439');
+    px(3, 7, 10, 1, '#e0a55c');
+    px(3, 11, 10, 6, '#8a5027');
+    px(4, 13, 8, 3, '#73401c');
+    px(7, 14, 2, 1, '#f5c256'); // brass drawer knob
+
+    // Tiny warm bedside lamp
+    px(5, 1, 6, 5, '#3b1e0e');
+    px(6, 2, 4, 3, '#fde68a');
+    px(7, 2, 2, 2, '#fffbeb');
+    px(7, 6, 2, 2, '#5c3116');
+
+    const texture = makePixelTexture(canvas);
+    const sprite = new Sprite(texture);
+    sprite.position.set(0, -4);
+    container.addChild(sprite);
+    return { container, texture };
+  }
+
+  // ── COMEDOR: LARGE OAK DINING TABLE, DIRECTIONAL CHAIRS & SIDEBOARD ──
+  if (item.kind === 'dining_table') {
+    const W = wTiles * TILE_PX; // 64
+    const H = hTiles * TILE_PX + 4; // 36
+    const { canvas, px } = makeCanvas(W, H);
+
+    // Soft ground shadow
+    px(2, H - 3, W - 4, 3, 'rgba(38, 20, 12, 0.34)');
+    // Sturdy wooden legs
+    px(3, H - 8, 4, 6, '#2b160d');
+    px(4, H - 7, 2, 4, '#6b3b1e');
+    px(W - 7, H - 8, 4, 6, '#2b160d');
+    px(W - 6, H - 7, 2, 4, '#6b3b1e');
+
+    // Tabletop & front apron
+    px(1, 2, W - 2, H - 7, '#2b160d');
+    px(2, 3, W - 4, H - 12, '#b87439');
+    px(2, 3, W - 4, 2, '#e0a55c');
+    px(2, H - 9, W - 4, 3, '#7a441e');
+    // Subtle wood plank seams
+    px(2, 11, W - 4, 1, '#9c5f2b');
+    px(2, 19, W - 4, 1, '#9c5f2b');
+
+    // Woven cream & crimson center table runner
+    px(8, 10, W - 16, 10, '#f5ebd1');
+    px(8, 10, W - 16, 1, '#c4523b');
+    px(8, 19, W - 16, 1, '#c4523b');
+
+    // Plates, warm bread loaf, berry pie & coffee mugs!
+    const drawPlate = (x: number, y: number) => {
+      px(x, y, 6, 5, '#d6cbb8');
+      px(x + 1, y + 1, 4, 3, '#fffdf7');
+    };
+    drawPlate(10, 5);
+    drawPlate(26, 5);
+    drawPlate(42, 5);
+    drawPlate(16, 21);
+    drawPlate(36, 21);
+    drawPlate(48, 21);
+
+    // Golden bread loaf
+    px(17, 12, 8, 5, '#6b3b1e');
+    px(18, 13, 6, 3, '#e09a43');
+    px(19, 13, 4, 1, '#f7cf86');
+    // Berry pie in the middle
+    px(30, 11, 8, 7, '#6b3b1e');
+    px(31, 12, 6, 5, '#d99b52');
+    px(32, 13, 4, 3, '#b91c1c');
+    px(33, 14, 2, 1, '#f59e0b');
+    // Steaming mugs
+    px(44, 13, 4, 4, '#fff8e6');
+    px(45, 14, 2, 1, '#7c2d12');
+    px(51, 12, 4, 4, '#e0f2fe');
+    px(52, 13, 2, 1, '#7c2d12');
+
+    const texture = makePixelTexture(canvas);
+    const sprite = new Sprite(texture);
+    sprite.position.set(0, -4);
+    container.addChild(sprite);
+    return { container, texture };
+  }
+
+  if (item.kind === 'dining_chair') {
+    const { canvas, px } = makeCanvas(TILE_PX, TILE_PX + 4);
+    const facing = item.facing ?? 'down';
+
+    px(3, 16, 10, 3, 'rgba(38, 20, 12, 0.28)');
+    // Legs
+    px(4, 14, 2, 4, '#3b1e0e');
+    px(10, 14, 2, 4, '#3b1e0e');
+
+    if (facing === 'down') {
+      // High wooden backrest behind the seat
+      px(3, 2, 10, 9, '#2b160d');
+      px(4, 3, 8, 7, '#9a5b2c');
+      px(4, 3, 8, 2, '#cf8f46');
+      px(6, 5, 1, 4, '#5c3116');
+      px(9, 5, 1, 4, '#5c3116');
+    } else if (facing === 'right') {
+      px(3, 3, 4, 11, '#2b160d');
+      px(4, 4, 2, 9, '#9a5b2c');
+      px(4, 4, 2, 2, '#cf8f46');
+    } else if (facing === 'left') {
+      px(9, 3, 4, 11, '#2b160d');
+      px(10, 4, 2, 9, '#9a5b2c');
+      px(10, 4, 2, 2, '#cf8f46');
+    }
+
+    // Seat cushion
+    px(3, 9, 10, 6, '#2b160d');
+    px(4, 10, 8, 4, '#b87439');
+    px(5, 10, 6, 3, '#c94c3e'); // cozy red seat pad
+    px(5, 10, 6, 1, '#e67365');
+
+    const texture = makePixelTexture(canvas);
+    const sprite = new Sprite(texture);
+    // Tuck chairs snugly up against the oak dining table from every side
+    const ox = facing === 'right' ? 4 : facing === 'left' ? -4 : 0;
+    const oy = facing === 'down' ? 1 : facing === 'up' ? -9 : -3;
+    sprite.position.set(ox, oy);
+    container.addChild(sprite);
+    return { container, texture };
+  }
+
+  if (item.kind === 'sideboard') {
+    const W = TILE_PX;
+    const H = hTiles * TILE_PX + 4;
+    const { canvas, px } = makeCanvas(W, H);
+
+    px(1, 4, 14, H - 5, '#2b160d');
+    px(2, 5, 12, H - 7, '#9a5b2c');
+    px(2, 5, 12, 3, '#d99b52');
+    px(3, 14, 10, 1, '#5c3116');
+    px(3, 24, 10, 1, '#5c3116');
+    // Coffee kettle & fruit bowl on counter
+    px(4, 1, 7, 5, '#1e293b');
+    px(5, 2, 5, 3, '#cbd5e1');
+    px(5, 16, 6, 4, '#7a441e');
+    px(6, 15, 2, 2, '#ef4444');
+    px(8, 15, 2, 2, '#f59e0b');
+
+    const texture = makePixelTexture(canvas);
+    const sprite = new Sprite(texture);
+    sprite.position.set(0, -4);
+    container.addChild(sprite);
+    return { container, texture };
+  }
+
+  // ── SALA DE ESTAR: COZY BEANBAG PUFFS & COFFEE TABLE ──
+  if (item.kind === 'puff') {
+    const pal = PUFF_PALETTES[(item.variant ?? 0) % PUFF_PALETTES.length];
+    const { canvas, px } = makeCanvas(20, 18);
+
+    // Wide plump beanbag shadow (extends slightly around seated farmer so puff stays clearly visible)
+    px(2, 13, 16, 4, 'rgba(38, 20, 12, 0.30)');
+    // Rounded 16-bit beanbag silhouette
+    px(4, 1, 12, 14, '#2b160d');
+    px(2, 3, 16, 11, '#2b160d');
+    px(1, 5, 18, 7, '#2b160d');
+
+    // Puff body
+    px(4, 2, 12, 12, pal.main);
+    px(3, 4, 14, 9, pal.main);
+    px(2, 6, 16, 6, pal.main);
+    // Plump sunlit cushion top + cozy dimple
+    px(5, 2, 10, 4, pal.light);
+    px(3, 4, 14, 3, pal.light);
+    px(7, 7, 6, 2, pal.dark);
+    // Rounded bottom curve shading
+    px(4, 11, 12, 3, pal.dark);
+    px(3, 10, 14, 2, pal.dark);
+    px(5, 3, 3, 1, '#fff8e6');
+
+    const texture = makePixelTexture(canvas);
+    const sprite = new Sprite(texture);
+    sprite.position.set(-2, -1);
+    container.addChild(sprite);
+    return { container, texture };
+  }
+
+  if (item.kind === 'coffee_table') {
+    const W = wTiles * TILE_PX; // 32
+    const H = TILE_PX + 2;
+    const { canvas, px } = makeCanvas(W, H);
+
+    px(2, H - 3, W - 4, 3, 'rgba(38, 20, 12, 0.30)');
+    px(2, 2, W - 4, H - 5, '#2b160d');
+    px(3, 3, W - 6, H - 9, '#b87439');
+    px(3, 3, W - 6, 2, '#e0a55c');
+    px(3, H - 6, W - 6, 2, '#7a441e');
+    // Cozy candle & open magazine/boardgame
+    px(7, 5, 6, 5, '#fffbeb');
+    px(8, 6, 2, 3, '#38bdf8');
+    px(10, 6, 2, 3, '#f59e0b');
+    px(21, 4, 3, 4, '#fff8e6');
+    px(22, 2, 1, 2, '#fbbf24');
+
+    const texture = makePixelTexture(canvas);
+    const sprite = new Sprite(texture);
+    sprite.position.set(0, -2);
+    container.addChild(sprite);
+    return { container, texture };
+  }
+
+  // ── DECORATIVE STARDEW PLANT & BOOKSHELF ──
+  if (item.kind === 'plant') {
+    const { canvas, px } = makeCanvas(TILE_PX, TILE_PX + 8);
+    px(3, 20, 10, 3, 'rgba(38, 20, 12, 0.28)');
+    // Terracotta pot
+    px(4, 14, 8, 7, '#2b160d');
+    px(5, 15, 6, 5, '#c45b33');
+    px(4, 14, 8, 2, '#e07a4f');
+    px(5, 19, 6, 1, '#8c3a1c');
+    // Lush Stardew foliage
+    px(3, 5, 10, 9, '#1e3a1e');
+    px(4, 4, 8, 9, '#2f6e31');
+    px(2, 7, 12, 5, '#2f6e31');
+    px(5, 5, 6, 5, '#4da342');
+    px(4, 8, 3, 2, '#78c95b');
+    px(9, 6, 3, 2, '#78c95b');
+    px(7, 3, 2, 3, '#78c95b');
+
+    const texture = makePixelTexture(canvas);
+    const sprite = new Sprite(texture);
+    sprite.position.set(0, -8);
+    container.addChild(sprite);
+    return { container, texture };
+  }
+
+  if (item.kind === 'bookshelf') {
+    const { canvas, px } = makeCanvas(TILE_PX, TILE_PX + 10);
+    px(1, 23, 14, 3, 'rgba(38, 20, 12, 0.30)');
+    px(1, 1, 14, 23, '#2b160d');
+    px(2, 2, 12, 21, '#8a5027');
+    px(2, 2, 12, 2, '#cf8f46');
+    // Two shelves of colorful pixel books
+    px(3, 5, 10, 6, '#3b1e0e');
+    px(3, 13, 10, 6, '#3b1e0e');
+    const booksTop = ['#ef4444', '#3b82f6', '#eab308', '#22c55e', '#a855f7'];
+    booksTop.forEach((col, i) => px(3 + i * 2, 6, 2, 5, col));
+    const booksBot = ['#06b6d4', '#f97316', '#ec4899', '#84cc16', '#f8fafc'];
+    booksBot.forEach((col, i) => px(3 + i * 2, 14, 2, 5, col));
+
+    const texture = makePixelTexture(canvas);
+    const sprite = new Sprite(texture);
+    sprite.position.set(0, -10);
+    container.addChild(sprite);
+    return { container, texture };
+  }
+
   return { container };
 }
 
-// Cache generated 16-bit chibi character textures for zero-cost 30fps animation
+// Cache generated Stardew Valley farmer textures for zero-cost 30fps animation
+const MAX_AVATAR_CACHE = 320;
 const avatarTextureCache = new Map<string, Texture>();
 
 export function clearAvatarTextureCache(): void {
@@ -392,298 +940,36 @@ export function clearAvatarTextureCache(): void {
   avatarTextureCache.clear();
 }
 
-/**
- * Renders an authentic 16-bit chibi pixel-art character (18x24 native pixels)
- * onto an HTMLCanvasElement (with crisp 1px dark silhouette outline).
- * Can be used directly in 2D UI previews without spinning up a second WebGL context.
- */
-export function renderAvatarCanvas(
-  avatar: AvatarConfig,
-  direction: Direction,
-  pose: SeatPose,
-  walkFrame: 0 | 1 | 2,
-): HTMLCanvasElement {
-  const W = 18;
-  const H = 24;
-  // Draw onto an un-outlined buffer first, then stamp a crisp 1px dark outline around non-transparent pixels!
-  const buf = document.createElement('canvas');
-  buf.width = W;
-  buf.height = H;
-  const c = buf.getContext('2d')!;
-  c.imageSmoothingEnabled = false;
-
-  const p = (x: number, y: number, w: number, h: number, color: string) => {
-    c.fillStyle = color;
-    c.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
-  };
-
-  const skinBase = avatar.skin;
-  const skinShade = shade(avatar.skin, 0.84);
-  const skinBlush = mixHex(avatar.skin, '#e86a6a', 0.34);
-  const hairBase = avatar.hairColor;
-  const hairLight = mixHex(avatar.hairColor, '#ffffff', 0.22);
-  const hairDark = shade(avatar.hairColor, 0.72);
-  const shirtBase = avatar.shirt;
-  const shirtDark = shade(avatar.shirt, 0.76);
-  const shirtLight = mixHex(avatar.shirt, '#ffffff', 0.18);
-  const pantsBase = avatar.pants;
-  const pantsDark = shade(avatar.pants, 0.75);
-  const shoesBase = avatar.shoes;
-
-  const isBack = direction === 'up';
-  const isLeft = direction === 'left';
-  const isRight = direction === 'right';
-  const isSide = isLeft || isRight;
-  const isSeated = pose === 'gaming' || pose === 'sit' || pose === 'typing';
-  const bobY = isSeated ? 2 : walkFrame === 0 ? 0 : -1;
-
-  // ── LEGS & SHOES (y = 18..22) ──
-  const leftStep = isSeated ? 0 : walkFrame === 1 ? -1 : 0;
-  const rightStep = isSeated ? 0 : walkFrame === 2 ? -1 : 0;
-  if (isSeated) {
-    // Tucked seated legs on chair
-    p(6, 19, 6, 2, pantsBase);
-    p(6, 21, 2, 1, shoesBase);
-    p(10, 21, 2, 1, shoesBase);
-  } else if (isSide) {
-    const stride = walkFrame === 1 ? -1 : walkFrame === 2 ? 1 : 0;
-    p(7 + stride, 18, 3, 2, pantsBase);
-    p(7 + stride, 20, 3, 2, shoesBase);
-    p(8 - stride, 18, 3, 2, pantsDark);
-    p(8 - stride, 20, 3, 2, shoesBase);
-  } else {
-    // Left leg
-    p(6, 18 + leftStep, 2, 2, pantsBase);
-    p(6, 20 + leftStep, 2, 2, shoesBase);
-    // Right leg
-    p(10, 18 + rightStep, 2, 2, pantsDark);
-    p(10, 20 + rightStep, 2, 2, shoesBase);
-    // Waistband
-    p(6, 17, 6, 1, pantsBase);
-  }
-
-  // ── TORSO & ARMS (y = 13..17) ──
-  const ty = 13 + bobY;
-  if (isSide) {
-    p(6, ty, 6, 5, shirtBase);
-    p(6, ty, 2, 5, shirtDark);
-    p(9, ty + 1, 2, 3, shirtLight);
-    // Swinging side arm
-    const armShift = walkFrame === 1 ? -1 : walkFrame === 2 ? 1 : 0;
-    p(8 + armShift, ty + 1, 2, 3, shirtDark);
-    p(8 + armShift, ty + 4, 2, 1, skinBase);
-  } else {
-    // Torso
-    p(6, ty, 6, 5, shirtBase);
-    p(6, ty, 1, 5, shirtDark);
-    p(11, ty, 1, 5, shirtDark);
-    p(7, ty + 1, 4, 1, shirtLight);
-    // Tiny collar pixel
-    if (!isBack) {
-      p(8, ty, 2, 1, skinShade);
-    }
-    // Arms (reach forward/tap when gaming!)
-    const lArmY = ty + 1 + (isSeated ? (walkFrame === 1 ? -1 : 0) : walkFrame === 1 ? -1 : 0);
-    const rArmY = ty + 1 + (isSeated ? (walkFrame === 2 ? -1 : 0) : walkFrame === 2 ? -1 : 0);
-    p(4, lArmY, 2, 3, shirtBase);
-    p(4, lArmY + 3, 2, 1, skinBase);
-    p(12, rArmY, 2, 3, shirtDark);
-    p(12, rArmY + 3, 2, 1, skinShade);
-  }
-
-  // ── BIG CHIBI HEAD (x = 4..13, y = 4..12) ──
-  const hy = 4 + bobY;
-  // Back hair drape for 'long' style behind head
-  if (avatar.hairStyle === 'long') {
-    p(3, hy + 2, 12, 11, hairDark);
-  }
-
-  // Face oval (10x9 px)
-  p(4, hy + 1, 10, 8, skinBase);
-  p(5, hy, 8, 9, skinBase);
-  // Subtle lower jaw / side shading
-  p(4, hy + 7, 10, 2, skinShade);
-  p(5, hy + 8, 8, 1, skinShade);
-  // Cute little ears on front/back views
-  if (!isSide) {
-    p(3, hy + 5, 1, 2, skinShade);
-    p(14, hy + 5, 1, 2, skinShade);
-  }
-
-  // Face features (eyes & cheeks)
-  if (!isBack) {
-    const eyeShift = isLeft ? -1 : isRight ? 1 : 0;
-    if (isSide) {
-      const ex = isLeft ? 5 : 11;
-      p(ex, hy + 5, 1, 2, '#1a120f');
-      p(ex + (isLeft ? 1 : -1), hy + 7, 1, 1, skinBlush);
-    } else {
-      // Crisp 2px tall 16-bit eyes (signature look from Image 1!)
-      p(6 + eyeShift, hy + 5, 1, 2, '#1a120f');
-      p(11 + eyeShift, hy + 5, 1, 2, '#1a120f');
-      // Soft rosy cheeks
-      p(5 + eyeShift, hy + 7, 1, 1, skinBlush);
-      p(12 + eyeShift, hy + 7, 1, 1, skinBlush);
-    }
-  }
-
-  // ── HAIR LAYER (3-tone 16-bit shading) ──
-  switch (avatar.hairStyle) {
-    case 'spiky':
-      p(4, hy - 1, 10, 4, hairBase);
-      p(3, hy + 1, 12, 3, hairBase);
-      p(5, hy - 2, 2, 2, hairBase);
-      p(8, hy - 2, 2, 2, hairBase);
-      p(11, hy - 2, 2, 2, hairBase);
-      p(6, hy, 6, 1, hairLight);
-      if (isBack) {
-        p(4, hy + 2, 10, 7, hairBase);
-        p(4, hy + 7, 10, 2, hairDark);
-      } else {
-        // Bang tufts
-        p(4, hy + 3, 2, 2, hairDark);
-        p(8, hy + 3, 2, 1, hairDark);
-        p(12, hy + 3, 2, 2, hairDark);
-      }
-      break;
-
-    case 'short':
-      p(4, hy - 1, 10, 4, hairBase);
-      p(5, hy - 1, 8, 1, hairLight);
-      p(3, hy + 1, 2, 3, hairDark);
-      p(13, hy + 1, 2, 3, hairDark);
-      if (isBack) {
-        p(4, hy + 2, 10, 7, hairBase);
-        p(4, hy + 7, 10, 2, hairDark);
-      } else {
-        p(5, hy + 2, 8, 1, hairDark);
-      }
-      break;
-
-    case 'curly':
-      p(4, hy - 2, 10, 5, hairBase);
-      p(3, hy, 12, 4, hairBase);
-      p(5, hy - 1, 2, 1, hairLight);
-      p(9, hy - 1, 3, 1, hairLight);
-      p(3, hy + 3, 2, 3, hairDark);
-      p(13, hy + 3, 2, 3, hairDark);
-      if (isBack) {
-        p(3, hy + 2, 12, 7, hairBase);
-        p(4, hy + 7, 10, 2, hairDark);
-      }
-      break;
-
-    case 'long':
-      p(4, hy - 1, 10, 4, hairBase);
-      p(5, hy, 8, 1, hairLight);
-      p(3, hy + 1, 2, 10, hairBase);
-      p(13, hy + 1, 2, 10, hairBase);
-      if (isBack) {
-        p(3, hy + 1, 12, 11, hairBase);
-        p(4, hy + 9, 10, 3, hairDark);
-      } else {
-        p(5, hy + 2, 3, 1, hairDark);
-        p(10, hy + 2, 3, 1, hairDark);
-      }
-      break;
-
-    case 'bob':
-      p(4, hy - 1, 10, 4, hairBase);
-      p(5, hy, 8, 1, hairLight);
-      p(3, hy + 1, 2, 8, hairBase);
-      p(13, hy + 1, 2, 8, hairBase);
-      p(3, hy + 7, 2, 2, hairDark);
-      p(13, hy + 7, 2, 2, hairDark);
-      if (isBack) {
-        p(3, hy + 1, 12, 8, hairBase);
-        p(3, hy + 7, 12, 2, hairDark);
-      } else {
-        p(5, hy + 2, 8, 1, hairDark);
-      }
-      break;
-
-    case 'beanie':
-      p(4, hy - 2, 10, 5, hairBase);
-      p(6, hy - 3, 6, 1, hairLight);
-      p(3, hy + 2, 12, 2, hairDark);
-      p(6, hy - 1, 6, 1, hairLight);
-      if (isBack) {
-        p(4, hy + 3, 10, 5, hairDark);
-      }
-      break;
-  }
-
-  // ── ACCESSORIES ──
-  if (avatar.accessory === 'headphones') {
-    p(4, hy - 2, 10, 1, '#27272a');
-    p(3, hy - 1, 1, 5, '#27272a');
-    p(14, hy - 1, 1, 5, '#27272a');
-    p(2, hy + 4, 2, 3, '#38bdf8');
-    p(14, hy + 4, 2, 3, '#38bdf8');
-  } else if (avatar.accessory === 'glasses' && !isBack && !isSide) {
-    // Crisp 16-bit glasses like Image 1!
-    p(5, hy + 4, 3, 3, '#1e293b');
-    p(10, hy + 4, 3, 3, '#1e293b');
-    p(8, hy + 5, 2, 1, '#1e293b');
-    p(6, hy + 5, 1, 1, '#e0f2fe');
-    p(11, hy + 5, 1, 1, '#e0f2fe');
-  } else if (avatar.accessory === 'cap') {
-    p(4, hy - 2, 10, 4, '#1e293b');
-    p(6, hy - 1, 6, 1, '#38bdf8');
-    const brimX = isLeft ? 2 : isRight ? 10 : 4;
-    p(brimX, hy + 2, 10, 1, '#0f172a');
-  } else if (avatar.accessory === 'catears') {
-    p(4, hy - 3, 2, 2, '#1e293b');
-    p(12, hy - 3, 2, 2, '#1e293b');
-    p(5, hy - 2, 1, 1, '#f472b6');
-    p(12, hy - 2, 1, 1, '#f472b6');
-  }
-
-  // ── AUTO 1px DARK 16-BIT OUTLINE PASS ──
-  const out = document.createElement('canvas');
-  out.width = W;
-  out.height = H;
-  const octx = out.getContext('2d')!;
-  octx.imageSmoothingEnabled = false;
-
-  const srcData = c.getImageData(0, 0, W, H).data;
-  const hasPixel = (x: number, y: number) => {
-    if (x < 0 || y < 0 || x >= W || y >= H) return false;
-    return srcData[(y * W + x) * 4 + 3] > 20;
-  };
-
-  // Draw outline pixels in #1a120f wherever an empty pixel touches an opaque pixel (4-neighborhood)
-  octx.fillStyle = '#1a120f';
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      if (hasPixel(x, y)) continue;
-      if (hasPixel(x - 1, y) || hasPixel(x + 1, y) || hasPixel(x, y - 1) || hasPixel(x, y + 1)) {
-        octx.fillRect(x, y, 1, 1);
-      }
-    }
-  }
-  octx.drawImage(buf, 0, 0);
-  return out;
-}
-
 function getAvatarTexture(
   avatar: AvatarConfig,
   direction: Direction,
   pose: SeatPose,
   walkFrame: 0 | 1 | 2,
 ): Texture {
-  const cacheKey = `${avatar.skin}|${avatar.hairColor}|${avatar.hairStyle}|${avatar.shirt}|${avatar.pants}|${avatar.shoes}|${avatar.accessory}|${direction}|${pose}|${walkFrame}`;
+  if (!areStardewSpritesLoaded()) {
+    return Texture.EMPTY;
+  }
+
+  const cacheKey = `${avatarCacheKey(avatar)}|${direction}|${pose}|${walkFrame}`;
   const cached = avatarTextureCache.get(cacheKey);
   if (cached) return cached;
 
-  const out = renderAvatarCanvas(avatar, direction, pose, walkFrame);
+  if (avatarTextureCache.size >= MAX_AVATAR_CACHE) {
+    const oldestKey = avatarTextureCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      avatarTextureCache.get(oldestKey)?.destroy(true);
+      avatarTextureCache.delete(oldestKey);
+    }
+  }
+
+  const out = renderStardewAvatarCanvas(avatar, direction, pose, walkFrame, 0);
   const tex = makePixelTexture(out);
   avatarTextureCache.set(cacheKey, tex);
   return tex;
 }
 
 /**
- * Returns a crisp Pixi Container anchored at the character's feet (0, 0) in native pixel space.
+ * Returns a crisp Pixi Container anchored at the Stardew farmer's feet (0, 0) in native pixel space.
  */
 export function buildAvatarSprite(
   avatar: AvatarConfig,
@@ -694,20 +980,30 @@ export function buildAvatarSprite(
 ): Container {
   const root = new Container();
 
-  // Soft pixel oval shadow on wooden floorboards
-  const shadow = new Graphics();
-  shadow.ellipse(0, 0, 6, 2.5);
-  shadow.fill({ color: 0x26140c, alpha: 0.36 });
-  if (isSelf) {
-    shadow.ellipse(0, 0, 7.5, 3.2);
-    shadow.stroke({ color: 0xfde047, width: 1, alpha: 0.75 });
+  const isBedSleep = pose === 'bed_sleep';
+  const isSeated =
+    pose === 'gaming' ||
+    pose === 'typing' ||
+    pose === 'sit' ||
+    pose === 'eat' ||
+    pose === 'sleep';
+
+  // Soft pixel oval shadow on wooden floorboards (hidden while tucked inside bed)
+  if (!isBedSleep) {
+    const shadow = new Graphics();
+    shadow.ellipse(0, 0, 6.5, 2.5);
+    shadow.fill({ color: 0x26140c, alpha: 0.36 });
+    if (isSelf) {
+      shadow.ellipse(0, 0, 8, 3.2);
+      shadow.stroke({ color: 0xfde047, width: 1, alpha: 0.78 });
+    }
+    root.addChild(shadow);
   }
-  root.addChild(shadow);
 
   const tex = getAvatarTexture(avatar, direction, pose, walkFrame);
   const sprite = new Sprite(tex);
-  sprite.anchor.set(0.5, 0.94);
-  sprite.position.set(0, 0);
+  sprite.anchor.set(0.5, 35 / 36);
+  sprite.position.set(0, isBedSleep ? -4 : isSeated ? 2 : 0);
   root.addChild(sprite);
 
   return root;

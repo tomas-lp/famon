@@ -1,12 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { HouseEngine } from '../game/HouseEngine';
 import { setHouseHitbox, startWindowDrag } from '../lib/tauriBridge';
-import type { FloatingReaction, GridPos, HouseMember } from '../types/famon';
+import type { GridPos, HouseMember } from '../types/famon';
 
 interface IsometricCanvasProps {
   expanded: boolean;
   members: HouseMember[];
-  reactions: FloatingReaction[];
   selectedMemberId: string | null;
   onSelectMember: (id: string | null) => void;
   onTileClick: (pos: GridPos) => void;
@@ -16,7 +15,6 @@ interface IsometricCanvasProps {
 export function IsometricCanvas({
   expanded,
   members,
-  reactions,
   selectedMemberId,
   onSelectMember,
   onTileClick,
@@ -81,10 +79,6 @@ export function IsometricCanvas({
   useEffect(() => {
     engineRef.current?.syncMembers(members);
   }, [members]);
-
-  useEffect(() => {
-    engineRef.current?.syncReactions(reactions);
-  }, [reactions]);
 
   useEffect(() => {
     engineRef.current?.setSelectedMember(selectedMemberId);

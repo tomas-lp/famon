@@ -1,5 +1,12 @@
 import { createClient, type RealtimeChannel, type SupabaseClient, type User } from '@supabase/supabase-js';
-import type { ActivityCategory, AvatarConfig, ChatMessage, GridPos, HouseMember } from '../types/famon';
+import {
+  normalizeAvatarConfig,
+  type ActivityCategory,
+  type AvatarConfig,
+  type ChatMessage,
+  type GridPos,
+  type HouseMember,
+} from '../types/famon';
 
 export const MAIN_ROOM_CODE = 'FAMON-HQ';
 
@@ -114,7 +121,10 @@ export class FamonRealtimeClient {
       .maybeSingle();
 
     if (existing) {
-      return existing as ProfileRecord;
+      return {
+        ...(existing as ProfileRecord),
+        avatar: normalizeAvatarConfig((existing as ProfileRecord).avatar),
+      };
     }
 
     const emailPrefix = user.email?.split('@')[0] ?? 'amigo';
@@ -213,6 +223,7 @@ export class FamonRealtimeClient {
         if (!latest) continue;
         members.push({
           ...latest,
+          avatar: normalizeAvatarConfig(latest.avatar),
           online: true,
           isSelf: latest.id === selfPayload.id,
         });

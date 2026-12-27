@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { IsometricCanvas } from './components/IsometricCanvas';
 import { ExpandedPanel } from './components/ExpandedPanel';
 import { LoginScreen } from './components/LoginScreen';
+import { UpdateBanner } from './components/UpdateBanner';
+import { useAppUpdater } from './hooks/useAppUpdater';
 import {
   PxActivityIcon,
   PxChevronDown,
@@ -24,6 +26,7 @@ import {
   isTauri,
   listenActivityChanged,
   listenSettingsChanged,
+  listenWidgetHover,
   setAlwaysOnTop,
   setClickThrough,
   setLoginMode,
@@ -35,15 +38,12 @@ import {
 import {
   ACTIVITY_META,
   DEFAULT_AVATAR,
-  REACTION_IDS,
-  REACTION_META,
+  normalizeAvatarConfig,
   type ActivityCategory,
   type AvatarConfig,
   type ChatMessage,
-  type FloatingReaction,
   type GridPos,
   type HouseMember,
-  type ReactionId,
   type SystemActivity,
   type WindowSettings,
 } from './types/famon';
@@ -62,7 +62,7 @@ function loadSelfProfile(): SavedProfile {
     if (raw) {
       const p = JSON.parse(raw) as Partial<SavedProfile>;
       if (p.id && p.name && p.avatar) {
-        return { id: p.id, name: p.name, avatar: p.avatar };
+        return { id: p.id, name: p.name, avatar: normalizeAvatarConfig(p.avatar) };
       }
     }
   } catch {
@@ -100,7 +100,6 @@ export default function App() {
   const [selfSince, setSelfSince] = useState(() => Date.now());
   const [selfTargetPos, setSelfTargetPos] = useState<GridPos | undefined>(undefined);
   const [selfSpeech, setSelfSpeech] = useState<{ text: string; expiresAt: number } | undefined>();
-  const [selfPokeAt, setSelfPokeAt] = useState<number | undefined>();
 
   const [remoteMembers, setRemoteMembers] = useState<HouseMember[]>([]);
   const [activeHouse, setActiveHouse] = useState<HouseRecord | null>(null);
@@ -109,7 +108,14 @@ export default function App() {
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [reactions, setReactions] = useState<FloatingReaction[]>([]);
+  const [widgetHovered, setWidgetHovered] = useState(false);
+  const [widgetIdleElapsed, setWidgetIdleElapsed] = useState(false);
+
+  const updater = useAppUpdater();
+  const hasVisibleUpdateBanner =
+    updater.status === 'downloading' ||
+    updater.status === 'installing' ||
+    (updater.status === 'available' && Boolean(updater.availableVersion) && !updater.dismissed);
 
   const realtimeRef = useRef<FamonRealtimeClient | null>(null);
   const profileSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -139,7 +145,6 @@ export default function App() {
       avatar: profile.avatar,
       targetPos: selfTargetPos,
       speech: selfSpeech,
-      pokeAt: selfPokeAt,
     }),
     [
       effectiveSelfId,
@@ -152,7 +157,6 @@ export default function App() {
       selfSince,
       selfTargetPos,
       selfSpeech,
-      selfPokeAt,
     ],
   );
 
@@ -170,7 +174,9 @@ export default function App() {
     setSelfActivity((prev) => {
       if (prev !== act.category) {
         setSelfSince(Date.now());
-        setSelfTargetPos(undefined);
+        if (act.category !== 'music') {
+          setSelfTargetPos(undefined);
+        }
       }
       return act.category;
     });
@@ -191,19 +197,39 @@ export default function App() {
 
     let unlistenSettings: (() => void) | null = null;
     let unlistenActivity: (() => void) | null = null;
+    let unlistenWidgetHover: (() => void) | null = null;
 
-    void listenSettingsChanged((s) => setSettings(s)).then((fn) => {
+    void listenSettingsChanged((s) => {
+      setSettings(s);
+      if (!s.expanded) setWidgetIdleElapsed(false);
+    }).then((fn) => {
       unlistenSettings = fn;
     });
     void listenActivityChanged((act) => applyDetectedActivity(act)).then((fn) => {
       unlistenActivity = fn;
     });
+    void listenWidgetHover((hovered) => {
+      setWidgetHovered(hovered);
+      setWidgetIdleElapsed(false);
+    }).then((fn) => {
+      unlistenWidgetHover = fn;
+    });
 
     return () => {
       unlistenSettings?.();
       unlistenActivity?.();
+      unlistenWidgetHover?.();
     };
   }, [applyDetectedActivity]);
+
+  // Dim compact widget after 5s of inactivity without hover
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || settings.expanded || widgetHovered) return;
+    const timer = window.setTimeout(() => {
+      setWidgetIdleElapsed(true);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [authStatus, settings.expanded, widgetHovered]);
 
   // Toggle Tauri login window geometry whenever authStatus changes
   useEffect(() => {
@@ -277,29 +303,8 @@ export default function App() {
                 );
               }
             },
-            onPoke: (targetId, fromName, rawReaction) => {
-              const reaction: ReactionId = REACTION_IDS.includes(rawReaction as ReactionId)
-                ? (rawReaction as ReactionId)
-                : 'wave';
-              setReactions((prev) => [
-                ...prev.slice(-20),
-                { id: `${Date.now()}-${Math.random()}`, memberId: targetId, reaction, createdAt: Date.now() },
-              ]);
-              if (targetId === user.id) {
-                setSelfPokeAt(Date.now());
-              }
-              setMessages((prev) => [
-                ...prev.slice(-49),
-                {
-                  id: `poke-${Date.now()}-${Math.random()}`,
-                  memberId: targetId,
-                  memberName: fromName,
-                  color: '#c084fc',
-                  text: `${fromName} mandó ${REACTION_META[reaction].label.toLowerCase()}`,
-                  timestamp: Date.now(),
-                  kind: 'poke',
-                },
-              ]);
+            onPoke: () => {
+              // Reactions disabled for now
             },
           },
         );
@@ -381,6 +386,10 @@ export default function App() {
   );
 
   const handleToggleExpand = useCallback(async (expand: boolean) => {
+    if (!expand) {
+      setWidgetHovered(false);
+      setWidgetIdleElapsed(false);
+    }
     if (isTauri()) {
       const updated = await setWindowExpanded(expand);
       if (updated) setSettings(updated);
@@ -408,7 +417,9 @@ export default function App() {
     setSelfManual(true);
     setSelfDetail(ACTIVITY_META[cat].label);
     setSelfSince(Date.now());
-    setSelfTargetPos(undefined);
+    if (cat !== 'music') {
+      setSelfTargetPos(undefined);
+    }
     setStatusMenuOpen(false);
   };
 
@@ -434,37 +445,6 @@ export default function App() {
     }
     if (authUserId && activeHouse && realtimeRef.current) {
       void realtimeRef.current.saveMessage(activeHouse.id, authUserId, text, 'chat');
-    }
-  };
-
-  const handlePoke = (targetId: string, reaction: ReactionId = 'wave') => {
-    setReactions((prev) => [
-      ...prev.slice(-20),
-      { id: `${Date.now()}-${Math.random()}`, memberId: targetId, reaction, createdAt: Date.now() },
-    ]);
-    const target = members.find((m) => m.id === targetId);
-    if (targetId === effectiveSelfId) {
-      setSelfPokeAt(Date.now());
-    }
-    const label = REACTION_META[reaction].label.toLowerCase();
-    const body = `Mandaste ${label}${target && !target.isSelf ? ` a ${target.name}` : ''}`;
-    setMessages((prev) => [
-      ...prev.slice(-49),
-      {
-        id: `poke-${Date.now()}-${Math.random()}`,
-        memberId: targetId,
-        memberName: profile.name,
-        color: '#c084fc',
-        text: body,
-        timestamp: Date.now(),
-        kind: 'poke',
-      },
-    ]);
-    if (realtimeConnected && realtimeRef.current) {
-      void realtimeRef.current.sendPoke(targetId, profile.name, reaction);
-    }
-    if (authUserId && activeHouse && realtimeRef.current) {
-      void realtimeRef.current.saveMessage(activeHouse.id, authUserId, `${profile.name} mandó ${label}`, 'poke');
     }
   };
 
@@ -500,12 +480,30 @@ export default function App() {
 
   // ── LOADING SESSION ──
   if (authStatus === 'loading') {
+    const isUpdating = updater.status === 'downloading' || updater.status === 'installing';
     return (
-      <div className="w-full h-full flex items-center justify-center bg-transparent">
+      <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-transparent">
         <div className="px-4 py-2 sdv-pill flex items-center gap-2">
           <span className="w-2 h-2 bg-[#5b9e38] border border-[#264215]" />
           <span className="font-pixel text-[10px] text-[#3b1e0e] tracking-wider">FAMON</span>
         </div>
+        {isUpdating && (
+          <div className="px-3 py-1.5 sdv-card-active flex flex-col items-center gap-1 min-w-[200px]">
+            <span className="font-pixel text-[8px] text-[#3b1e0e]">
+              {updater.status === 'installing'
+                ? `INSTALANDO v${updater.availableVersion}...`
+                : `ACTUALIZANDO v${updater.availableVersion}${updater.progress !== null ? ` · ${updater.progress}%` : '...'}`}
+            </span>
+            <div className="w-full h-2 bg-[#e5c68f] border-2 border-[#3b1e0e] rounded-[2px] overflow-hidden">
+              <div
+                className="h-full bg-[#5b9e38] transition-[width] duration-150"
+                style={{
+                  width: `${updater.status === 'installing' ? 100 : (updater.progress ?? 35)}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -523,6 +521,7 @@ export default function App() {
         }}
         authError={authError}
         authInfo={authInfo}
+        updater={updater}
       />
     );
   }
@@ -531,12 +530,29 @@ export default function App() {
 
   // ── COMPACT BORDERLESS FLOATING WIDGET ──
   if (!settings.expanded) {
+    const isWidgetDimmed = !widgetHovered && widgetIdleElapsed && !hasVisibleUpdateBanner;
     return (
-      <div className="w-full h-full relative bg-transparent">
+      <div
+        onPointerEnter={() => {
+          setWidgetHovered(true);
+          setWidgetIdleElapsed(false);
+        }}
+        onPointerMove={() => {
+          if (!widgetHovered) setWidgetHovered(true);
+          if (widgetIdleElapsed) setWidgetIdleElapsed(false);
+        }}
+        onPointerLeave={() => {
+          setWidgetHovered(false);
+          setWidgetIdleElapsed(false);
+        }}
+        className={`w-full h-full relative bg-transparent transition-opacity ${
+          isWidgetDimmed ? 'opacity-45 duration-500 ease-out' : 'opacity-100 duration-200 ease-in'
+        }`}
+      >
+        <UpdateBanner updater={updater} variant="compact" />
         <IsometricCanvas
           expanded={false}
           members={members}
-          reactions={reactions}
           selectedMemberId={selectedMemberId}
           onSelectMember={setSelectedMemberId}
           onTileClick={() => {}}
@@ -675,13 +691,14 @@ export default function App() {
           </div>
         </header>
 
+        <UpdateBanner updater={updater} variant="bar" />
+
         <div className="flex-1 min-h-0 flex">
           <div className="flex-1 min-w-0 flex flex-col relative bg-[#efe0b8]">
             <div className="flex-1 min-h-0 relative">
               <IsometricCanvas
                 expanded={true}
                 members={members}
-                reactions={reactions}
                 selectedMemberId={selectedMemberId}
                 onSelectMember={setSelectedMemberId}
                 onTileClick={(pos) => setSelfTargetPos(pos)}
@@ -697,7 +714,6 @@ export default function App() {
             onSelectMember={setSelectedMemberId}
             messages={messages}
             onSendChat={handleSendChat}
-            onPoke={handlePoke}
             onUpdateAvatar={(avatar) => {
               setProfile((p) => ({ ...p, avatar }));
               scheduleProfileSave({ avatar });
@@ -729,6 +745,7 @@ export default function App() {
             }}
             authEmail={authEmail}
             realtimeConnected={realtimeConnected}
+            updater={updater}
           />
         </div>
       </div>

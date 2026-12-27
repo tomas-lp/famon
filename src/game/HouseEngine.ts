@@ -1,11 +1,6 @@
 import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js';
-import handSvg from 'pixelarticons/svg/hand.svg?raw';
-import fireSvg from 'pixelarticons/svg/fire.svg?raw';
-import laughSvg from 'pixelarticons/svg/laugh.svg?raw';
 import coffeeSvg from 'pixelarticons/svg/coffee.svg?raw';
 import gamepadSvg from 'pixelarticons/svg/gamepad.svg?raw';
-import heartSvg from 'pixelarticons/svg/heart.svg?raw';
-import musicSvg from 'pixelarticons/svg/music.svg?raw';
 import moonSvg from 'pixelarticons/svg/moon.svg?raw';
 import laptopSvg from 'pixelarticons/svg/laptop.svg?raw';
 import headphoneSvg from 'pixelarticons/svg/headphone.svg?raw';
@@ -34,30 +29,16 @@ import {
   clearAvatarTextureCache,
   type FurnitureVisual,
 } from './pixelSprites';
+import { areStardewSpritesLoaded, loadStardewSprites } from './stardewSprites';
 import {
   ACTIVITY_META,
-  REACTION_META,
+  avatarCacheKey,
   type ActivityCategory,
   type Direction,
-  type FloatingReaction,
   type GridPos,
   type HouseHitbox,
   type HouseMember,
-  type ReactionId,
 } from '../types/famon';
-
-type ParticleKind = ReactionId | 'music' | 'afk';
-
-const PARTICLE_SVG: Record<ParticleKind, { raw: string; color: string }> = {
-  wave: { raw: handSvg, color: REACTION_META.wave.color },
-  fire: { raw: fireSvg, color: REACTION_META.fire.color },
-  laugh: { raw: laughSvg, color: REACTION_META.laugh.color },
-  coffee: { raw: coffeeSvg, color: REACTION_META.coffee.color },
-  gaming: { raw: gamepadSvg, color: REACTION_META.gaming.color },
-  heart: { raw: heartSvg, color: REACTION_META.heart.color },
-  music: { raw: musicSvg, color: '#2c7a2c' },
-  afk: { raw: moonSvg, color: '#5a5248' },
-};
 
 const ACTIVITY_THOUGHT_SVG: Record<ActivityCategory, { raw: string; color: string }> = {
   coding: { raw: laptopSvg, color: ACTIVITY_META.coding.color },
@@ -122,33 +103,6 @@ function rasterizeThoughtBubble(raw: string, color: string): Promise<Texture> {
   });
 }
 
-function rasterizePixelIcon(raw: string, color: string): Promise<Texture> {
-  return new Promise((resolve) => {
-    const colored = raw.replaceAll('currentColor', color);
-    const img = new Image();
-    img.onload = () => {
-      const size = 16;
-      const canvas = document.createElement('canvas');
-      canvas.width = size;
-      canvas.height = size;
-      const ctx = canvas.getContext('2d')!;
-      ctx.imageSmoothingEnabled = false;
-      // Crisp 1px parchment/wood pixel badge behind the icon so it pops over wood floors
-      ctx.fillStyle = '#3b1e0e';
-      ctx.fillRect(1, 0, size - 2, size);
-      ctx.fillRect(0, 1, size, size - 2);
-      ctx.fillStyle = '#fff8e6';
-      ctx.fillRect(1, 1, size - 2, size - 2);
-      ctx.drawImage(img, 2, 2, size - 4, size - 4);
-      const tex = Texture.from(canvas);
-      tex.source.scaleMode = 'nearest';
-      resolve(tex);
-    };
-    img.onerror = () => resolve(Texture.EMPTY);
-    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(colored)}`;
-  });
-}
-
 interface AvatarEntity {
   id: string;
   member: HouseMember;
@@ -156,6 +110,9 @@ interface AvatarEntity {
   path: GridPos[];
   direction: Direction;
   pose: SeatPose;
+  targetDirection: Direction;
+  targetPose: SeatPose;
+  seatOffset: { x: number; y: number };
   seatId?: string;
   walkPhase: number;
   lastWalkFrame: 0 | 1 | 2;
@@ -171,15 +128,6 @@ interface AvatarEntity {
   thoughtSprite: Sprite;
   thoughtActivity: ActivityCategory;
   thoughtPhase: number;
-  pokeShake: number;
-}
-
-interface FloatingParticle {
-  node: Sprite;
-  vx: number;
-  vy: number;
-  life: number;
-  maxLife: number;
 }
 
 export interface HouseEngineCallbacks {
@@ -196,8 +144,6 @@ export class HouseEngine {
   private overlayLayer = new Container();
   private furnitureVisuals: { item: (typeof FURNITURE)[number]; visual: FurnitureVisual }[] = [];
   private entities = new Map<string, AvatarEntity>();
-  private particles: FloatingParticle[] = [];
-  private particleTextures = new Map<ParticleKind, Texture>();
   private thoughtTextures = new Map<ActivityCategory, Texture>();
   private blocked = buildBlockedSet();
   private time = 0;
@@ -209,7 +155,6 @@ export class HouseEngine {
   private callbacks: HouseEngineCallbacks;
   private destroyed = false;
   private lastHitboxKey = '';
-  private seenReactionIds = new Set<string>();
 
   constructor(callbacks: HouseEngineCallbacks = {}) {
     this.app = new Application();
@@ -279,18 +224,10 @@ export class HouseEngine {
       }
     }
 
-    // Preload crisp 16-bit pixelarticons textures for reactions, ambient particles & thought bubbles
-    const kinds = Object.keys(PARTICLE_SVG) as ParticleKind[];
+    // Preload Stardew Valley character sprite sheets + activity thought bubble textures
     const actKinds = Object.keys(ACTIVITY_THOUGHT_SVG) as ActivityCategory[];
     await Promise.all([
-      ...kinds.map(async (k) => {
-        const tex = await rasterizePixelIcon(PARTICLE_SVG[k].raw, PARTICLE_SVG[k].color);
-        if (!this.destroyed) {
-          this.particleTextures.set(k, tex);
-        } else {
-          tex.destroy(true);
-        }
-      }),
+      loadStardewSprites().catch(() => {}),
       ...actKinds.map(async (act) => {
         const tex = await rasterizeThoughtBubble(
           ACTIVITY_THOUGHT_SVG[act].raw,
@@ -327,8 +264,10 @@ export class HouseEngine {
       (this.width - padX) / ROOM_NATIVE_W,
       (this.height - padY) / ROOM_NATIVE_H,
     );
-    // Prefer crisp half-integer / integer pixel scale so 16-bit pixels stay razor sharp
-    const scale = Math.max(1, Math.floor(maxScale * 2) / 2);
+    // Prefer crisp integer/half/quarter pixel scale so 16-bit pixels stay sharp across expanded & compact views
+    const scale = this.expanded
+      ? Math.max(1, Math.floor(maxScale * 2) / 2)
+      : Math.max(1, Math.floor(maxScale * 4) / 4);
 
     const renderedW = ROOM_NATIVE_W * scale;
     const renderedH = ROOM_NATIVE_H * scale;
@@ -358,7 +297,11 @@ export class HouseEngine {
 
   syncMembers(members: HouseMember[]): void {
     if (this.destroyed) return;
-    const seatAssignments = assignSeats(members);
+    const currentSeats = new Map<string, string>();
+    for (const [id, ent] of this.entities.entries()) {
+      if (ent.seatId) currentSeats.set(id, ent.seatId);
+    }
+    const seatAssignments = assignSeats(members, currentSeats);
     const aliveIds = new Set<string>();
 
     for (const m of members) {
@@ -366,28 +309,31 @@ export class HouseEngine {
       aliveIds.add(m.id);
 
       const seat = seatAssignments.get(m.id);
-      const goal: GridPos = m.targetPos ?? seat?.pos ?? { x: 6, y: 4 };
-      const targetFacing: Direction = seat?.facing ?? 'down';
+      const goal: GridPos = m.targetPos ?? seat?.pos ?? { x: 13, y: 8 };
+      const targetFacing: Direction = m.targetPos ? 'down' : (seat?.facing ?? 'down');
       const targetPose: SeatPose = m.targetPos
         ? 'stand'
-        : seat?.pose === 'gaming' && m.activity === 'coding'
-          ? 'typing'
-          : seat?.pose ?? (m.activity === 'afk' ? 'sleep' : 'stand');
+        : m.activity === 'afk'
+          ? seat?.zone === 'bedroom'
+            ? 'bed_sleep'
+            : 'sleep'
+          : seat?.pose === 'gaming' && (m.activity === 'coding' || m.activity === 'studying')
+            ? 'typing'
+            : seat?.pose ?? 'stand';
+
+      const seatOffset = m.targetPos ? { x: 0, y: 0 } : (seat?.seatOffset ?? { x: 0, y: 0 });
 
       let entity = this.entities.get(m.id);
       if (!entity) {
-        entity = this.createEntity(m, goal, targetFacing, targetPose, seat?.id);
+        entity = this.createEntity(m, goal, targetFacing, targetPose, seatOffset, seat?.id);
         this.entities.set(m.id, entity);
         this.depthLayer.addChild(entity.container);
       } else {
-        const prevPoke = entity.member.pokeAt ?? 0;
         entity.member = m;
         entity.seatId = seat?.id;
-
-        if ((m.pokeAt ?? 0) > prevPoke) {
-          entity.pokeShake = 0.65;
-          this.spawnParticle(entity.pos, 'wave');
-        }
+        entity.targetDirection = targetFacing;
+        entity.targetPose = targetPose;
+        entity.seatOffset = seatOffset;
 
         const curGoal = entity.path[entity.path.length - 1] ?? {
           x: Math.round(entity.pos.x),
@@ -433,8 +379,7 @@ export class HouseEngine {
 
   private refreshEntitySprite(entity: AvatarEntity, walkFrame: 0 | 1 | 2): void {
     const avatarKey =
-      JSON.stringify(entity.member.avatar) +
-      `|${entity.direction}|${entity.pose}|${walkFrame}|${entity.member.isSelf ? 1 : 0}`;
+      `${avatarCacheKey(entity.member.avatar)}|${entity.direction}|${entity.pose}|${walkFrame}|${entity.member.isSelf ? 1 : 0}|${areStardewSpritesLoaded() ? 1 : 0}`;
     if (avatarKey === entity.avatarKey) return;
 
     entity.container.removeChild(entity.sprite);
@@ -451,23 +396,12 @@ export class HouseEngine {
     entity.lastWalkFrame = walkFrame;
   }
 
-  syncReactions(reactions: FloatingReaction[]): void {
-    for (const r of reactions) {
-      if (this.seenReactionIds.has(r.id)) continue;
-      this.seenReactionIds.add(r.id);
-      const ent = this.entities.get(r.memberId);
-      if (ent) {
-        ent.pokeShake = Math.max(ent.pokeShake, 0.55);
-        this.spawnParticle(ent.pos, r.reaction);
-      }
-    }
-  }
-
   private createEntity(
     member: HouseMember,
     pos: GridPos,
     direction: Direction,
     pose: SeatPose,
+    seatOffset: { x: number; y: number },
     seatId?: string,
   ): AvatarEntity {
     const container = new Container();
@@ -490,7 +424,7 @@ export class HouseEngine {
     const tag = new Text({
       text: member.name,
       style: new TextStyle({
-        fontFamily: '"Pixelify Sans", monospace',
+        fontFamily: '"Space Grotesk", sans-serif',
         fontSize: 15,
         fontWeight: '700',
         fill: member.isSelf ? '#fef08a' : '#fffbeb',
@@ -499,8 +433,8 @@ export class HouseEngine {
     });
     tag.scale.set(0.45);
     tag.anchor.set(0.5, 1);
-    tag.position.set(0, -24);
-    statusDot.position.set(-tag.width / 2 - 3.5, -26.5);
+    tag.position.set(0, -32);
+    statusDot.position.set(-tag.width / 2 - 3.5, -34.5);
     container.addChild(tag, statusDot);
 
     const bubbleContainer = new Container();
@@ -508,7 +442,7 @@ export class HouseEngine {
     const bubbleText = new Text({
       text: '',
       style: new TextStyle({
-        fontFamily: '"Pixelify Sans", monospace',
+        fontFamily: '"Space Grotesk", sans-serif',
         fontSize: 15,
         fontWeight: '600',
         fill: '#3b1e0e',
@@ -519,7 +453,7 @@ export class HouseEngine {
     bubbleText.scale.set(0.45);
     bubbleText.anchor.set(0.5, 1);
     bubbleContainer.addChild(bubbleBg, bubbleText);
-    bubbleContainer.position.set(0, -32);
+    bubbleContainer.position.set(0, -39);
     bubbleContainer.visible = false;
     this.overlayLayer.addChild(bubbleContainer);
 
@@ -536,11 +470,14 @@ export class HouseEngine {
       path: [],
       direction,
       pose,
+      targetDirection: direction,
+      targetPose: pose,
+      seatOffset,
       seatId,
       walkPhase: 0,
       lastWalkFrame: 0,
       container,
-      avatarKey: JSON.stringify(member.avatar) + `|${direction}|${pose}|0|${member.isSelf ? 1 : 0}`,
+      avatarKey: `${avatarCacheKey(member.avatar)}|${direction}|${pose}|0|${member.isSelf ? 1 : 0}|${areStardewSpritesLoaded() ? 1 : 0}`,
       sprite,
       tag,
       statusDot,
@@ -551,26 +488,7 @@ export class HouseEngine {
       thoughtSprite,
       thoughtActivity: member.activity,
       thoughtPhase: Math.random() * Math.PI * 2,
-      pokeShake: 0,
     };
-  }
-
-  private spawnParticle(pos: GridPos, kind: ParticleKind): void {
-    const tex = this.particleTextures.get(kind);
-    if (!tex || tex === Texture.EMPTY) return;
-    const p = gridToWorld(pos.x, pos.y);
-    const node = new Sprite(tex);
-    node.anchor.set(0.5);
-    node.scale.set(0.8);
-    node.position.set(p.x + (Math.random() - 0.5) * 6, p.y - 26);
-    this.overlayLayer.addChild(node);
-    this.particles.push({
-      node,
-      vx: (Math.random() - 0.5) * 5,
-      vy: -13 - Math.random() * 5,
-      life: 0,
-      maxLife: 1.6,
-    });
   }
 
   private update(dt: number): void {
@@ -595,7 +513,8 @@ export class HouseEngine {
         for (let i = 0; i < wTiles; i++) {
           const pulse = Math.sin(this.time * 4 + i * 1.3 + item.y) > 0.2;
           if (pulse) {
-            ag.rect(i * TILE_PX + 6, 3, 3, 2);
+            // Shimmer on the front-facing bottom row screens (tableTop=2, screen y=16..20)
+            ag.rect(i * TILE_PX + 6, 17, 3, 2);
             ag.fill({ color: 0xffffff, alpha: 0.45 });
           }
         }
@@ -615,6 +534,10 @@ export class HouseEngine {
           ent.pos.x = target.x;
           ent.pos.y = target.y;
           ent.path.shift();
+          if (ent.path.length === 0) {
+            ent.direction = ent.targetDirection;
+            ent.pose = ent.targetPose;
+          }
         } else {
           ent.pos.x += (dx / dist) * speed * clampedDt;
           ent.pos.y += (dy / dist) * speed * clampedDt;
@@ -625,7 +548,7 @@ export class HouseEngine {
         }
         ent.walkPhase += clampedDt * 8;
         const cycle = Math.floor(ent.walkPhase) % 4;
-        walkFrame = cycle === 1 ? 1 : cycle === 3 ? 2 : 0;
+        walkFrame = ent.path.length === 0 ? 0 : cycle === 1 ? 1 : cycle === 3 ? 2 : 0;
       } else if (ent.pose === 'gaming' || ent.pose === 'typing') {
         ent.walkPhase += clampedDt * 5;
         const cycle = Math.floor(ent.walkPhase) % 3;
@@ -638,18 +561,16 @@ export class HouseEngine {
       this.refreshEntitySprite(ent, walkFrame);
 
       const worldPos = gridToWorld(ent.pos.x, ent.pos.y);
-      let shakeX = 0;
-      if (ent.pokeShake > 0) {
-        ent.pokeShake = Math.max(0, ent.pokeShake - clampedDt);
-        shakeX = Math.sin(ent.pokeShake * 45) * 2 * ent.pokeShake;
-      }
-      ent.container.position.set(Math.round(worldPos.x + shakeX), Math.round(worldPos.y));
+      const isAtSeat = ent.path.length === 0;
+      const drawX = worldPos.x + (isAtSeat ? ent.seatOffset.x : 0);
+      const drawY = worldPos.y + (isAtSeat ? ent.seatOffset.y : 0);
+      ent.container.position.set(Math.round(drawX), Math.round(drawY));
 
       const speech = ent.member.speech;
       const isSpeaking = !!(speech && speech.expiresAt > now);
       if (isSpeaking && speech) {
         ent.bubbleContainer.visible = true;
-        ent.bubbleContainer.position.set(worldPos.x + shakeX, worldPos.y - 31);
+        ent.bubbleContainer.position.set(drawX, drawY - 38);
         if (ent.lastSpeechText !== speech.text) {
           ent.lastSpeechText = speech.text;
           ent.bubbleText.text = speech.text;
@@ -678,22 +599,16 @@ export class HouseEngine {
           ent.thoughtSprite.texture = tex;
         }
         const bob = Math.sin(this.time * 2.6 + ent.thoughtPhase) * 1.1;
-        const offsetY = ent.tag.visible ? 31 : 25;
+        const offsetY = ent.tag.visible ? 38 : 32;
         ent.thoughtSprite.visible = true;
-        ent.thoughtSprite.position.set(Math.round(worldPos.x + shakeX + 3), Math.round(worldPos.y - offsetY + bob));
+        ent.thoughtSprite.position.set(Math.round(drawX + 3), Math.round(drawY - offsetY + bob));
       } else {
         ent.thoughtSprite.visible = false;
       }
 
       ent.tag.visible = this.expanded || ent.id === this.selectedId || !!ent.member.isSelf;
       ent.statusDot.visible = ent.tag.visible;
-      ent.statusDot.position.set(-ent.tag.width / 2 - 3.5, -26.5);
-
-      if (ent.member.activity === 'afk' && Math.random() < clampedDt * 0.45) {
-        this.spawnParticle(ent.pos, 'afk');
-      } else if (ent.member.activity === 'music' && Math.random() < clampedDt * 0.45) {
-        this.spawnParticle(ent.pos, 'music');
-      }
+      ent.statusDot.position.set(-ent.tag.width / 2 - 3.5, -34.5);
 
       // Top-down 3/4 Y-sorting!
       (ent.container as Container & { __depth?: number }).__depth = ent.pos.y + 0.1;
@@ -702,7 +617,7 @@ export class HouseEngine {
     for (const { item, visual } of this.furnitureVisuals) {
       if (item.floorLayer) continue;
       const h = item.h ?? 1;
-      const bias = item.kind === 'lan_chair' ? -0.15 : 0;
+      const bias = item.depthBias ?? 0;
       (visual.container as Container & { __depth?: number }).__depth = item.y + h - 1 + bias;
     }
     this.depthLayer.children.sort((a, b) => {
@@ -710,27 +625,10 @@ export class HouseEngine {
       const db = (b as Container & { __depth?: number }).__depth ?? 0;
       return da - db;
     });
-
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
-      p.life += clampedDt;
-      p.node.position.x += p.vx * clampedDt;
-      p.node.position.y += p.vy * clampedDt;
-      p.node.alpha = Math.max(0, 1 - p.life / p.maxLife);
-      if (p.life >= p.maxLife) {
-        this.overlayLayer.removeChild(p.node);
-        p.node.destroy();
-        this.particles.splice(i, 1);
-      }
-    }
   }
 
   destroy(): void {
     this.destroyed = true;
-    for (const p of this.particles) p.node.destroy();
-    this.particles = [];
-    for (const tex of this.particleTextures.values()) tex.destroy(true);
-    this.particleTextures.clear();
     for (const tex of this.thoughtTextures.values()) tex.destroy(true);
     this.thoughtTextures.clear();
     clearAvatarTextureCache();

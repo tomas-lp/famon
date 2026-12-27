@@ -1,3 +1,4 @@
+import { getVersion } from '@tauri-apps/api/app';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -115,6 +116,39 @@ export async function listenActivityChanged(
     return await listen<SystemActivity>('famon://activity-changed', (event) => {
       cb(event.payload);
     });
+  } catch {
+    return null;
+  }
+}
+
+export async function listenWidgetHover(
+  cb: (hovered: boolean) => void,
+): Promise<UnlistenFn | null> {
+  if (!isTauri()) return null;
+  try {
+    return await listen<boolean>('famon://widget-hover', (event) => {
+      cb(Boolean(event.payload));
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function listenCheckUpdates(cb: () => void): Promise<UnlistenFn | null> {
+  if (!isTauri()) return null;
+  try {
+    return await listen('famon://check-updates', () => {
+      cb();
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function getAppVersion(): Promise<string | null> {
+  if (!isTauri()) return null;
+  try {
+    return await getVersion();
   } catch {
     return null;
   }

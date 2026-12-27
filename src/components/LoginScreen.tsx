@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import type { AppUpdaterState } from '../hooks/useAppUpdater';
 import { startWindowDrag } from '../lib/tauriBridge';
 import { PxHome, PxLogin } from './PixelIcons';
+import { UpdateBanner } from './UpdateBanner';
 
 interface LoginScreenProps {
   onEmailAuth: (
@@ -12,6 +14,7 @@ interface LoginScreenProps {
   onDiscordLogin: () => void;
   authError: string | null;
   authInfo: string | null;
+  updater: AppUpdaterState;
 }
 
 export function LoginScreen({
@@ -19,6 +22,7 @@ export function LoginScreen({
   onDiscordLogin,
   authError,
   authInfo,
+  updater,
 }: LoginScreenProps) {
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [displayName, setDisplayName] = useState('');
@@ -61,6 +65,8 @@ export function LoginScreen({
             Iniciá sesión una vez para entrar a la sala.
           </p>
         </div>
+
+        <UpdateBanner updater={updater} variant="bar" />
 
         {/* Parchment form body */}
         <div className="flex-1 px-5 py-4 flex flex-col justify-center bg-[#f7e4bc]">

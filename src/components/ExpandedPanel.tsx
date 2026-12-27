@@ -1,32 +1,28 @@
 import { useState } from 'react';
+import type { AppUpdaterState } from '../hooks/useAppUpdater';
+import { isTauri } from '../lib/tauriBridge';
 import {
   ACTIVITY_META,
-  CLOTHING_PALETTE,
-  HAIR_PALETTE,
-  REACTION_IDS,
-  REACTION_META,
-  SKIN_PALETTE,
-  type Accessory,
   type AvatarConfig,
   type ChatMessage,
-  type HairStyle,
   type HouseMember,
-  type ReactionId,
   type WindowSettings,
 } from '../types/famon';
-import { AvatarPreview } from './AvatarPreview';
+import { AvatarCustomizer } from './AvatarCustomizer';
 import {
   PxActivityIcon,
   PxAvatar,
   PxChat,
+  PxCheck,
   PxCursor,
   PxDoor,
+  PxDownload,
   PxGear,
   PxMusic,
   PxPin,
   PxPinOff,
   PxPower,
-  PxReactionIcon,
+  PxRefresh,
   PxSend,
   PxShield,
   PxShieldOff,
@@ -42,7 +38,6 @@ interface ExpandedPanelProps {
   onSelectMember: (id: string | null) => void;
   messages: ChatMessage[];
   onSendChat: (text: string) => void;
-  onPoke: (targetId: string, reaction?: ReactionId) => void;
   onUpdateAvatar: (avatar: AvatarConfig) => void;
   onUpdateName: (name: string) => void;
   settings: WindowSettings;
@@ -54,26 +49,8 @@ interface ExpandedPanelProps {
   onSignOut: () => void;
   authEmail: string | null;
   realtimeConnected: boolean;
+  updater: AppUpdaterState;
 }
-
-const HAIR_STYLES: { id: HairStyle; label: string }[] = [
-  { id: 'spiky', label: 'Spiky' },
-  { id: 'short', label: 'Corto' },
-  { id: 'curly', label: 'Rulos' },
-  { id: 'long', label: 'Largo' },
-  { id: 'bob', label: 'Bob' },
-  { id: 'beanie', label: 'Gorro' },
-];
-
-const ACCESSORIES: { id: Accessory; label: string }[] = [
-  { id: 'none', label: 'Nada' },
-  { id: 'headphones', label: 'Auris' },
-  { id: 'glasses', label: 'Lentes' },
-  { id: 'cap', label: 'Gorra' },
-  { id: 'catears', label: 'Gatito' },
-];
-
-const QUICK_POKES: ReactionId[] = ['wave', 'fire', 'coffee'];
 
 function formatElapsed(sinceMs: number): string {
   const mins = Math.max(0, Math.floor((Date.now() - sinceMs) / 60_000));
@@ -91,7 +68,6 @@ export function ExpandedPanel({
   onSelectMember,
   messages,
   onSendChat,
-  onPoke,
   onUpdateAvatar,
   onUpdateName,
   settings,
@@ -103,6 +79,7 @@ export function ExpandedPanel({
   onSignOut,
   authEmail,
   realtimeConnected,
+  updater,
 }: ExpandedPanelProps) {
   const [tab, setTab] = useState<TabId>('members');
   const [chatInput, setChatInput] = useState('');
@@ -136,10 +113,13 @@ export function ExpandedPanel({
             <button
               key={id}
               onClick={() => setTab(id)}
-              className={`flex flex-col items-center gap-1 py-1.5 px-1 font-pixel text-[8px] cursor-pointer ${
+              className={`relative flex flex-col items-center gap-1 py-1.5 px-1 font-pixel text-[8px] cursor-pointer ${
                 active ? 'sdv-card-active text-[#3b1e0e]' : 'sdv-btn text-[#6e3f1d]'
               }`}
             >
+              {id === 'config' && updater.status === 'available' && (
+                <span className="absolute top-1 right-1 w-2 h-2 bg-[#5b9e38] border border-[#264215]" />
+              )}
               <Icon className="w-4 h-4" />
               <span className="truncate max-w-full">{label}</span>
             </button>
@@ -183,20 +163,6 @@ export function ExpandedPanel({
                   <span className="text-[11px] text-[#7a4b25]">
                     Hace {formatElapsed(selected.since)}
                   </span>
-                  {!selected.isSelf && (
-                    <div className="flex gap-1">
-                      {QUICK_POKES.map((rid) => (
-                        <button
-                          key={rid}
-                          onClick={() => onPoke(selected.id, rid)}
-                          className="w-7 h-7 sdv-btn flex items-center justify-center cursor-pointer"
-                          title={`Enviar ${REACTION_META[rid].label} a ${selected.name}`}
-                        >
-                          <PxReactionIcon id={rid} className="w-4 h-4" />
-                        </button>
-                      ))}
-                    </div>
-                  )}
                 </div>
               </div>
             )}
@@ -243,18 +209,6 @@ export function ExpandedPanel({
                     </div>
                     <p className="text-xs text-[#6e3f1d] truncate">{m.detail}</p>
                   </div>
-                  {!m.isSelf && (
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onPoke(m.id, 'wave');
-                      }}
-                      className="w-7 h-7 sdv-btn flex items-center justify-center shrink-0 cursor-pointer"
-                      title={`Mandar saludo a ${m.name}`}
-                    >
-                      <PxReactionIcon id="wave" className="w-4 h-4" />
-                    </button>
-                  )}
                 </div>
               );
             })}
@@ -302,20 +256,10 @@ export function ExpandedPanel({
               )}
             </div>
 
-            <div className="px-3 pt-2 flex items-center justify-between gap-1 border-t-2 border-[#9a5b2c] bg-[#e9cb94]">
-              {REACTION_IDS.map((rid) => (
-                <button
-                  key={rid}
-                  onClick={() => onPoke(selectedMemberId ?? selfMember.id, rid)}
-                  className="flex-1 py-1.5 sdv-btn flex items-center justify-center cursor-pointer"
-                  title={REACTION_META[rid].label}
-                >
-                  <PxReactionIcon id={rid} className="w-4 h-4" />
-                </button>
-              ))}
-            </div>
-
-            <form onSubmit={submitChat} className="p-2.5 flex gap-2 bg-[#e9cb94]">
+            <form
+              onSubmit={submitChat}
+              className="p-2.5 flex gap-2 border-t-2 border-[#9a5b2c] bg-[#e9cb94]"
+            >
               <input
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
@@ -335,90 +279,12 @@ export function ExpandedPanel({
         )}
 
         {tab === 'avatar' && (
-          <div className="flex-1 min-h-0 overflow-y-auto famon-scroll p-3 space-y-3.5">
-            <div className="flex items-center gap-3">
-              <AvatarPreview avatar={selfMember.avatar} />
-              <div className="flex-1 min-w-0 space-y-1.5">
-                <label className="block font-pixel text-[9px] text-[#6e3f1d]">
-                  TU NOMBRE
-                </label>
-                <input
-                  value={selfMember.name}
-                  onChange={(e) => onUpdateName(e.target.value.slice(0, 16))}
-                  className="w-full sdv-input px-2.5 py-1.5 text-sm outline-none"
-                />
-                <p className="text-[11px] text-[#7a4b25] leading-tight">
-                  Guardado en tu cuenta.
-                </p>
-              </div>
-            </div>
-
-            <ColorRow
-              label="PIEL"
-              colors={SKIN_PALETTE}
-              value={selfMember.avatar.skin}
-              onChange={(skin) => onUpdateAvatar({ ...selfMember.avatar, skin })}
-            />
-
-            <div>
-              <p className="font-pixel text-[9px] text-[#6e3f1d] mb-1.5">ESTILO DE PELO</p>
-              <div className="grid grid-cols-3 gap-1.5">
-                {HAIR_STYLES.map((hs) => (
-                  <button
-                    key={hs.id}
-                    onClick={() => onUpdateAvatar({ ...selfMember.avatar, hairStyle: hs.id })}
-                    className={`py-1.5 text-xs font-semibold cursor-pointer ${
-                      selfMember.avatar.hairStyle === hs.id
-                        ? 'sdv-card-active text-[#3b1e0e]'
-                        : 'sdv-btn text-[#6e3f1d]'
-                    }`}
-                  >
-                    {hs.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <ColorRow
-              label="COLOR DE PELO"
-              colors={HAIR_PALETTE}
-              value={selfMember.avatar.hairColor}
-              onChange={(hairColor) => onUpdateAvatar({ ...selfMember.avatar, hairColor })}
-            />
-
-            <ColorRow
-              label="REMERA / BUZO"
-              colors={CLOTHING_PALETTE}
-              value={selfMember.avatar.shirt}
-              onChange={(shirt) => onUpdateAvatar({ ...selfMember.avatar, shirt })}
-            />
-
-            <ColorRow
-              label="PANTALÓN"
-              colors={CLOTHING_PALETTE}
-              value={selfMember.avatar.pants}
-              onChange={(pants) => onUpdateAvatar({ ...selfMember.avatar, pants })}
-            />
-
-            <div>
-              <p className="font-pixel text-[9px] text-[#6e3f1d] mb-1.5">ACCESORIO</p>
-              <div className="grid grid-cols-3 gap-1.5">
-                {ACCESSORIES.map((acc) => (
-                  <button
-                    key={acc.id}
-                    onClick={() => onUpdateAvatar({ ...selfMember.avatar, accessory: acc.id })}
-                    className={`py-1.5 text-xs font-semibold cursor-pointer ${
-                      selfMember.avatar.accessory === acc.id
-                        ? 'sdv-card-active text-[#3b1e0e]'
-                        : 'sdv-btn text-[#6e3f1d]'
-                    }`}
-                  >
-                    {acc.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
+          <AvatarCustomizer
+            avatar={selfMember.avatar}
+            name={selfMember.name}
+            onChangeAvatar={onUpdateAvatar}
+            onChangeName={onUpdateName}
+          />
         )}
 
         {tab === 'config' && (
@@ -462,6 +328,74 @@ export function ExpandedPanel({
             </div>
 
             <div className="border-t-2 border-[#b87e3c] pt-3 space-y-2">
+              <p className="font-pixel text-[9px] text-[#6e3f1d] px-0.5">ACTUALIZACIONES</p>
+
+              <div className="p-2.5 sdv-card space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#3b1e0e]">
+                      famon {updater.currentVersion ? `v${updater.currentVersion}` : '(web)'}
+                    </p>
+                    <p className="text-[11px] text-[#7a4b25] truncate">
+                      {updater.status === 'checking' && 'Buscando actualizaciones...'}
+                      {updater.status === 'available' &&
+                        `Nueva versión v${updater.availableVersion} disponible`}
+                      {updater.status === 'downloading' &&
+                        `Descargando v${updater.availableVersion}${updater.progress !== null ? ` (${updater.progress}%)` : '...'}`}
+                      {updater.status === 'installing' && 'Instalando y reiniciando...'}
+                      {updater.status === 'up-to-date' && 'Ya tenés la última versión'}
+                      {updater.status === 'error' && (updater.error ?? 'Error al comprobar')}
+                      {updater.status === 'idle' &&
+                        (isTauri()
+                          ? 'Auto-actualización al iniciar activa'
+                          : 'Solo disponible en la app de escritorio')}
+                    </p>
+                  </div>
+
+                  {updater.status === 'available' ? (
+                    <button
+                      type="button"
+                      onClick={() => void updater.installUpdate()}
+                      className="px-2.5 py-1.5 sdv-btn-green font-pixel text-[8px] flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <PxDownload className="w-3.5 h-3.5" /> ACTUALIZAR
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={
+                        !isTauri() ||
+                        updater.status === 'checking' ||
+                        updater.status === 'downloading' ||
+                        updater.status === 'installing'
+                      }
+                      onClick={() => void updater.checkForUpdates('manual')}
+                      className="px-2.5 py-1.5 sdv-btn disabled:opacity-50 font-pixel text-[8px] flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      {updater.status === 'up-to-date' ? (
+                        <PxCheck className="w-3.5 h-3.5 text-[#2c5c19]" />
+                      ) : (
+                        <PxRefresh className="w-3.5 h-3.5" />
+                      )}
+                      {updater.status === 'checking' ? 'BUSCANDO' : 'BUSCAR'}
+                    </button>
+                  )}
+                </div>
+
+                {(updater.status === 'downloading' || updater.status === 'installing') && (
+                  <div className="w-full h-2.5 bg-[#e5c68f] border-2 border-[#3b1e0e] rounded-[2px] overflow-hidden">
+                    <div
+                      className="h-full bg-[#5b9e38] transition-[width] duration-150"
+                      style={{
+                        width: `${updater.status === 'installing' ? 100 : (updater.progress ?? 35)}%`,
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="border-t-2 border-[#b87e3c] pt-3 space-y-2">
               <p className="font-pixel text-[9px] text-[#6e3f1d] px-0.5">SESIÓN</p>
 
               <div className="p-2.5 sdv-card flex items-center justify-between gap-2">
@@ -481,40 +415,6 @@ export function ExpandedPanel({
         )}
       </div>
     </aside>
-  );
-}
-
-function ColorRow({
-  label,
-  colors,
-  value,
-  onChange,
-}: {
-  label: string;
-  colors: string[];
-  value: string;
-  onChange: (c: string) => void;
-}) {
-  return (
-    <div>
-      <p className="font-pixel text-[9px] text-[#6e3f1d] mb-1.5">{label}</p>
-      <div className="flex flex-wrap gap-1.5">
-        {colors.map((c) => {
-          const active = c.toLowerCase() === value.toLowerCase();
-          return (
-            <button
-              key={c}
-              onClick={() => onChange(c)}
-              className={`w-6 h-6 rounded-[2px] border-2 cursor-pointer ${
-                active ? 'border-[#3b1e0e] scale-110 ring-2 ring-[#f59e0b]' : 'border-[#7a441e]'
-              }`}
-              style={{ backgroundColor: c }}
-              title={c}
-            />
-          );
-        })}
-      </div>
-    </div>
   );
 }
 

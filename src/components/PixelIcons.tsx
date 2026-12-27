@@ -15,6 +15,10 @@ import logoutSvg from 'pixelarticons/svg/logout.svg?raw';
 import loginSvg from 'pixelarticons/svg/login.svg?raw';
 import chevronDownSvg from 'pixelarticons/svg/chevron-down.svg?raw';
 import undoSvg from 'pixelarticons/svg/undo.svg?raw';
+import downloadSvg from 'pixelarticons/svg/download.svg?raw';
+import refreshSvg from 'pixelarticons/svg/refresh.svg?raw';
+import closeSvg from 'pixelarticons/svg/close.svg?raw';
+import checkSvg from 'pixelarticons/svg/check.svg?raw';
 
 import laptopSvg from 'pixelarticons/svg/laptop.svg?raw';
 import gamepadSvg from 'pixelarticons/svg/gamepad.svg?raw';
@@ -60,6 +64,10 @@ const ICONS = {
   login: normalizeSvg(loginSvg),
   chevronDown: normalizeSvg(chevronDownSvg),
   undo: normalizeSvg(undoSvg),
+  download: normalizeSvg(downloadSvg),
+  refresh: normalizeSvg(refreshSvg),
+  close: normalizeSvg(closeSvg),
+  check: normalizeSvg(checkSvg),
   coding: normalizeSvg(laptopSvg),
   gaming: normalizeSvg(gamepadSvg),
   musicAct: normalizeSvg(headphoneSvg),
@@ -143,6 +151,18 @@ export function PxChevronDown({ className }: IconProps) {
 }
 export function PxUndo({ className }: IconProps) {
   return <RawIcon html={ICONS.undo} className={className} />;
+}
+export function PxDownload({ className }: IconProps) {
+  return <RawIcon html={ICONS.download} className={className} />;
+}
+export function PxRefresh({ className }: IconProps) {
+  return <RawIcon html={ICONS.refresh} className={className} />;
+}
+export function PxClose({ className }: IconProps) {
+  return <RawIcon html={ICONS.close} className={className} />;
+}
+export function PxCheck({ className }: IconProps) {
+  return <RawIcon html={ICONS.check} className={className} />;
 }
 
 const ACTIVITY_HTML: Record<ActivityCategory, string> = {
