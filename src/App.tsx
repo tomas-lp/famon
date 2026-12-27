@@ -2,7 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { IsometricCanvas } from './components/IsometricCanvas';
 import { ExpandedPanel } from './components/ExpandedPanel';
 import { LoginScreen } from './components/LoginScreen';
-import { PxMinimize, PxPin, PxPinOff, PxShield, PxShieldOff } from './components/PixelIcons';
+import {
+  PxActivityIcon,
+  PxChevronDown,
+  PxMinimize,
+  PxPin,
+  PxPinOff,
+  PxShield,
+  PxShieldOff,
+  PxUndo,
+} from './components/PixelIcons';
 import {
   FamonRealtimeClient,
   isSupabaseEnvReady,
@@ -569,12 +578,12 @@ export default function App() {
                 className="h-8 px-2.5 sdv-btn text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 title="Cambiar estado"
               >
-                <span>{currentActivityMeta.emoji}</span>
+                <PxActivityIcon category={selfActivity} className="w-4 h-4 text-[#5c3116]" />
                 <span>{currentActivityMeta.short}</span>
                 {selfManual && (
-                  <span className="text-[9px] text-[#8a4b12] font-normal">(manual)</span>
+                  <span className="text-[10px] text-[#8a4b12] font-normal">(manual)</span>
                 )}
-                <span className="text-[9px] ml-0.5 text-[#6e3f1d]">▼</span>
+                <PxChevronDown className="w-3.5 h-3.5 text-[#6e3f1d]" />
               </button>
 
               {statusMenuOpen && (
@@ -583,7 +592,7 @@ export default function App() {
                     className="fixed inset-0 z-30"
                     onClick={() => setStatusMenuOpen(false)}
                   />
-                  <div className="absolute left-0 mt-1.5 w-48 sdv-card p-1.5 z-40 space-y-1 shadow-lg">
+                  <div className="absolute left-0 mt-1.5 w-52 sdv-card p-1.5 z-40 space-y-1 shadow-lg">
                     {(Object.keys(ACTIVITY_META) as ActivityCategory[]).map((cat) => {
                       const meta = ACTIVITY_META[cat];
                       const active = selfActivity === cat;
@@ -598,8 +607,8 @@ export default function App() {
                               : 'hover:bg-[#f2dfb4] text-[#5c3116] rounded-[2px]'
                           }`}
                         >
-                          <span className="flex items-center gap-1.5 truncate">
-                            <span>{meta.emoji}</span>
+                          <span className="flex items-center gap-2 truncate">
+                            <PxActivityIcon category={cat} className="w-4 h-4" />
                             <span className="truncate">{meta.label}</span>
                           </span>
                           {active && <span className="font-pixel text-[8px] text-[#3b1e0e]">●</span>}
@@ -610,9 +619,9 @@ export default function App() {
                       <button
                         type="button"
                         onClick={handleResetAutoActivity}
-                        className="w-full mt-1 pt-1.5 border-t-2 border-[#d4ae72] px-2 py-1 text-left text-[11px] font-bold text-[#2c5c19] hover:bg-[#e7f5d9] rounded-[2px] cursor-pointer"
+                        className="w-full mt-1 pt-1.5 border-t-2 border-[#d4ae72] px-2 py-1 text-left text-[11px] font-bold text-[#2c5c19] hover:bg-[#e7f5d9] rounded-[2px] flex items-center gap-1.5 cursor-pointer"
                       >
-                        ↺ Volver a automático
+                        <PxUndo className="w-3.5 h-3.5" /> Volver a automático
                       </button>
                     )}
                   </div>

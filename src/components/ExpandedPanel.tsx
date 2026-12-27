@@ -13,6 +13,7 @@ import {
 } from '../types/famon';
 import { AvatarPreview } from './AvatarPreview';
 import {
+  PxActivityIcon,
   PxAvatar,
   PxChat,
   PxCursor,
@@ -160,13 +161,14 @@ export function ExpandedPanel({
                     <p className="text-xs text-[#7a4b25]">{selected.handle}</p>
                   </div>
                   <span
-                    className="text-xs font-semibold px-2 py-0.5 border-2 border-[#3b1e0e]/40 rounded-[3px]"
+                    className="text-xs font-semibold px-2 py-0.5 border-2 border-[#3b1e0e]/40 rounded-[3px] flex items-center gap-1"
                     style={{
                       color: ACTIVITY_META[selected.activity].color,
                       background: ACTIVITY_META[selected.activity].bg,
                     }}
                   >
-                    {ACTIVITY_META[selected.activity].emoji} {ACTIVITY_META[selected.activity].short}
+                    <PxActivityIcon category={selected.activity} className="w-3.5 h-3.5" />
+                    <span>{ACTIVITY_META[selected.activity].short}</span>
                   </span>
                 </div>
                 <p className="mt-2 text-xs text-[#3b1e0e] flex items-center gap-1.5">
@@ -221,10 +223,10 @@ export function ExpandedPanel({
                   }`}
                 >
                   <div
-                    className="w-8 h-8 border-2 border-[#7a441e] rounded-[3px] flex items-center justify-center text-sm shrink-0"
-                    style={{ background: meta.bg }}
+                    className="w-8 h-8 border-2 border-[#7a441e] rounded-[3px] flex items-center justify-center shrink-0"
+                    style={{ background: meta.bg, color: meta.color }}
                   >
-                    {meta.emoji}
+                    <PxActivityIcon category={m.activity} className="w-4 h-4" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">

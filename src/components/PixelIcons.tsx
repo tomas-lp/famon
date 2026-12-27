@@ -1,235 +1,159 @@
-interface IconProps {
+import homeSvg from 'pixelarticons/svg/home.svg?raw';
+import usersSvg from 'pixelarticons/svg/users.svg?raw';
+import chatSvg from 'pixelarticons/svg/message-text.svg?raw';
+import userSvg from 'pixelarticons/svg/user.svg?raw';
+import gearSvg from 'pixelarticons/svg/settings-cog.svg?raw';
+import pinSvg from 'pixelarticons/svg/map-pin.svg?raw';
+import eyeSvg from 'pixelarticons/svg/eye.svg?raw';
+import eyeOffSvg from 'pixelarticons/svg/eye-off.svg?raw';
+import collapseSvg from 'pixelarticons/svg/collapse.svg?raw';
+import sendSvg from 'pixelarticons/svg/send.svg?raw';
+import musicSvg from 'pixelarticons/svg/music.svg?raw';
+import cursorSvg from 'pixelarticons/svg/cursor-minimal.svg?raw';
+import powerSvg from 'pixelarticons/svg/power.svg?raw';
+import logoutSvg from 'pixelarticons/svg/logout.svg?raw';
+import loginSvg from 'pixelarticons/svg/login.svg?raw';
+import chevronDownSvg from 'pixelarticons/svg/chevron-down.svg?raw';
+import undoSvg from 'pixelarticons/svg/undo.svg?raw';
+
+import laptopSvg from 'pixelarticons/svg/laptop.svg?raw';
+import gamepadSvg from 'pixelarticons/svg/gamepad.svg?raw';
+import headphoneSvg from 'pixelarticons/svg/headphone.svg?raw';
+import micSvg from 'pixelarticons/svg/mic.svg?raw';
+import bookOpenSvg from 'pixelarticons/svg/book-open.svg?raw';
+import coffeeSvg from 'pixelarticons/svg/coffee.svg?raw';
+import sofaSvg from 'pixelarticons/svg/sofa.svg?raw';
+import moonSvg from 'pixelarticons/svg/moon.svg?raw';
+
+import type { ActivityCategory } from '../types/famon';
+
+export interface IconProps {
   className?: string;
 }
 
-function PxSvg({ className = 'w-4 h-4', children }: IconProps & { children: React.ReactNode }) {
+function normalizeSvg(raw: string): string {
+  return raw.replace(
+    /<svg([^>]*)>/,
+    '<svg$1 style="width:100%;height:100%;display:block;shape-rendering:crispEdges">',
+  );
+}
+
+const ICONS = {
+  home: normalizeSvg(homeSvg),
+  users: normalizeSvg(usersSvg),
+  chat: normalizeSvg(chatSvg),
+  avatar: normalizeSvg(userSvg),
+  gear: normalizeSvg(gearSvg),
+  pin: normalizeSvg(pinSvg),
+  eye: normalizeSvg(eyeSvg),
+  eyeOff: normalizeSvg(eyeOffSvg),
+  collapse: normalizeSvg(collapseSvg),
+  send: normalizeSvg(sendSvg),
+  music: normalizeSvg(musicSvg),
+  cursor: normalizeSvg(cursorSvg),
+  power: normalizeSvg(powerSvg),
+  logout: normalizeSvg(logoutSvg),
+  login: normalizeSvg(loginSvg),
+  chevronDown: normalizeSvg(chevronDownSvg),
+  undo: normalizeSvg(undoSvg),
+  coding: normalizeSvg(laptopSvg),
+  gaming: normalizeSvg(gamepadSvg),
+  musicAct: normalizeSvg(headphoneSvg),
+  meeting: normalizeSvg(micSvg),
+  studying: normalizeSvg(bookOpenSvg),
+  eating: normalizeSvg(coffeeSvg),
+  chill: normalizeSvg(sofaSvg),
+  afk: normalizeSvg(moonSvg),
+};
+
+function RawIcon({
+  html,
+  className = 'w-4 h-4',
+}: {
+  html: string;
+  className?: string;
+}) {
   return (
-    <svg
-      viewBox="0 0 16 16"
-      fill="currentColor"
-      shapeRendering="crispEdges"
-      className={className}
+    <span
+      className={`inline-flex items-center justify-center shrink-0 ${className}`}
       aria-hidden="true"
-    >
-      {children}
-    </svg>
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
   );
 }
 
 export function PxHome({ className }: IconProps) {
-  return (
-    <PxSvg className={className}>
-      <rect x="7" y="1" width="2" height="2" fill="#9c3723" />
-      <rect x="5" y="3" width="6" height="2" fill="#b8442a" />
-      <rect x="3" y="5" width="10" height="2" fill="#c94f32" />
-      <rect x="1" y="7" width="14" height="2" fill="#9c3723" />
-      <rect x="3" y="9" width="10" height="6" fill="#d6954a" />
-      <rect x="6" y="10" width="4" height="5" fill="#6b3b1e" />
-      <rect x="7" y="11" width="2" height="4" fill="#9a5b2c" />
-      <rect x="4" y="10" width="1" height="2" fill="#67b8e3" />
-      <rect x="11" y="10" width="1" height="2" fill="#67b8e3" />
-    </PxSvg>
-  );
+  return <RawIcon html={ICONS.home} className={className} />;
 }
-
 export function PxUsers({ className }: IconProps) {
-  return (
-    <PxSvg className={className}>
-      <rect x="4" y="2" width="4" height="4" />
-      <rect x="2" y="7" width="8" height="2" />
-      <rect x="2" y="9" width="8" height="5" />
-      <rect x="10" y="3" width="3" height="3" opacity="0.7" />
-      <rect x="11" y="7" width="3" height="6" opacity="0.7" />
-    </PxSvg>
-  );
+  return <RawIcon html={ICONS.users} className={className} />;
 }
-
 export function PxChat({ className }: IconProps) {
-  return (
-    <PxSvg className={className}>
-      <rect x="2" y="2" width="12" height="9" />
-      <rect x="4" y="11" width="3" height="2" />
-      <rect x="4" y="13" width="2" height="1" />
-      <rect x="4" y="5" width="8" height="1" fill="#fff4d8" />
-      <rect x="4" y="7" width="6" height="1" fill="#fff4d8" />
-    </PxSvg>
-  );
+  return <RawIcon html={ICONS.chat} className={className} />;
 }
-
 export function PxAvatar({ className }: IconProps) {
-  return (
-    <PxSvg className={className}>
-      <rect x="5" y="1" width="6" height="2" />
-      <rect x="4" y="3" width="8" height="5" />
-      <rect x="6" y="5" width="1" height="2" fill="#fff4d8" />
-      <rect x="9" y="5" width="1" height="2" fill="#fff4d8" />
-      <rect x="4" y="9" width="8" height="5" />
-      <rect x="2" y="10" width="2" height="3" />
-      <rect x="12" y="10" width="2" height="3" />
-    </PxSvg>
-  );
+  return <RawIcon html={ICONS.avatar} className={className} />;
 }
-
 export function PxGear({ className }: IconProps) {
-  return (
-    <PxSvg className={className}>
-      <rect x="7" y="1" width="2" height="3" />
-      <rect x="7" y="12" width="2" height="3" />
-      <rect x="1" y="7" width="3" height="2" />
-      <rect x="12" y="7" width="3" height="2" />
-      <rect x="3" y="3" width="2" height="2" />
-      <rect x="11" y="3" width="2" height="2" />
-      <rect x="3" y="11" width="2" height="2" />
-      <rect x="11" y="11" width="2" height="2" />
-      <rect x="4" y="4" width="8" height="8" />
-      <rect x="6" y="6" width="4" height="4" fill="#fff4d8" />
-    </PxSvg>
-  );
+  return <RawIcon html={ICONS.gear} className={className} />;
 }
-
 export function PxPin({ className }: IconProps) {
-  return (
-    <PxSvg className={className}>
-      <rect x="5" y="2" width="6" height="2" />
-      <rect x="6" y="4" width="4" height="4" />
-      <rect x="4" y="8" width="8" height="2" />
-      <rect x="7" y="10" width="2" height="5" />
-    </PxSvg>
-  );
+  return <RawIcon html={ICONS.pin} className={className} />;
 }
-
-export function PxPinOff({ className }: IconProps) {
-  return (
-    <PxSvg className={className}>
-      <rect x="5" y="2" width="6" height="2" opacity="0.45" />
-      <rect x="6" y="4" width="4" height="4" opacity="0.45" />
-      <rect x="4" y="8" width="8" height="2" opacity="0.45" />
-      <rect x="7" y="10" width="2" height="5" opacity="0.45" />
-      <rect x="2" y="2" width="2" height="2" />
-      <rect x="4" y="4" width="2" height="2" />
-      <rect x="6" y="6" width="2" height="2" />
-      <rect x="8" y="8" width="2" height="2" />
-      <rect x="10" y="10" width="2" height="2" />
-      <rect x="12" y="12" width="2" height="2" />
-    </PxSvg>
-  );
+export function PxPinOff({ className = 'w-4 h-4' }: IconProps) {
+  return <RawIcon html={ICONS.pin} className={`opacity-45 ${className}`} />;
 }
-
 export function PxShield({ className }: IconProps) {
-  return (
-    <PxSvg className={className}>
-      <rect x="3" y="2" width="10" height="2" />
-      <rect x="2" y="4" width="12" height="5" />
-      <rect x="4" y="9" width="8" height="3" />
-      <rect x="6" y="12" width="4" height="2" />
-      <rect x="7" y="14" width="2" height="1" />
-    </PxSvg>
-  );
+  return <RawIcon html={ICONS.eye} className={className} />;
 }
-
 export function PxShieldOff({ className }: IconProps) {
-  return (
-    <PxSvg className={className}>
-      <rect x="3" y="2" width="10" height="2" opacity="0.45" />
-      <rect x="2" y="4" width="12" height="5" opacity="0.45" />
-      <rect x="4" y="9" width="8" height="3" opacity="0.45" />
-      <rect x="6" y="12" width="4" height="2" opacity="0.45" />
-      <rect x="2" y="2" width="2" height="2" />
-      <rect x="5" y="5" width="2" height="2" />
-      <rect x="8" y="8" width="2" height="2" />
-      <rect x="11" y="11" width="2" height="2" />
-    </PxSvg>
-  );
+  return <RawIcon html={ICONS.eyeOff} className={className} />;
 }
-
 export function PxMinimize({ className }: IconProps) {
-  return (
-    <PxSvg className={className}>
-      <rect x="2" y="2" width="12" height="2" />
-      <rect x="2" y="12" width="12" height="2" />
-      <rect x="2" y="4" width="2" height="8" />
-      <rect x="12" y="4" width="2" height="8" />
-      <rect x="5" y="9" width="6" height="2" />
-    </PxSvg>
-  );
+  return <RawIcon html={ICONS.collapse} className={className} />;
 }
-
 export function PxSend({ className }: IconProps) {
-  return (
-    <PxSvg className={className}>
-      <rect x="2" y="7" width="8" height="2" />
-      <rect x="8" y="3" width="2" height="2" />
-      <rect x="10" y="5" width="2" height="2" />
-      <rect x="12" y="7" width="2" height="2" />
-      <rect x="10" y="9" width="2" height="2" />
-      <rect x="8" y="11" width="2" height="2" />
-    </PxSvg>
-  );
+  return <RawIcon html={ICONS.send} className={className} />;
 }
-
 export function PxMusic({ className }: IconProps) {
-  return (
-    <PxSvg className={className}>
-      <rect x="6" y="2" width="7" height="2" />
-      <rect x="6" y="4" width="2" height="8" />
-      <rect x="11" y="4" width="2" height="7" />
-      <rect x="3" y="10" width="4" height="3" />
-      <rect x="9" y="9" width="4" height="3" />
-    </PxSvg>
-  );
+  return <RawIcon html={ICONS.music} className={className} />;
 }
-
 export function PxCursor({ className }: IconProps) {
-  return (
-    <PxSvg className={className}>
-      <rect x="3" y="2" width="2" height="11" />
-      <rect x="5" y="4" width="2" height="7" />
-      <rect x="7" y="6" width="2" height="5" />
-      <rect x="9" y="8" width="2" height="3" />
-      <rect x="11" y="9" width="2" height="2" />
-      <rect x="7" y="11" width="2" height="3" />
-    </PxSvg>
-  );
+  return <RawIcon html={ICONS.cursor} className={className} />;
 }
-
 export function PxPower({ className }: IconProps) {
-  return (
-    <PxSvg className={className}>
-      <rect x="7" y="1" width="2" height="7" />
-      <rect x="3" y="4" width="2" height="2" />
-      <rect x="11" y="4" width="2" height="2" />
-      <rect x="2" y="6" width="2" height="5" />
-      <rect x="12" y="6" width="2" height="5" />
-      <rect x="3" y="11" width="2" height="2" />
-      <rect x="11" y="11" width="2" height="2" />
-      <rect x="5" y="13" width="6" height="2" />
-    </PxSvg>
-  );
+  return <RawIcon html={ICONS.power} className={className} />;
 }
-
 export function PxDoor({ className }: IconProps) {
-  return (
-    <PxSvg className={className}>
-      <rect x="3" y="2" width="8" height="12" />
-      <rect x="5" y="4" width="4" height="8" fill="#fff4d8" />
-      <rect x="8" y="8" width="1" height="1" />
-      <rect x="11" y="7" width="3" height="2" />
-      <rect x="12" y="5" width="2" height="2" />
-      <rect x="12" y="9" width="2" height="2" />
-    </PxSvg>
-  );
+  return <RawIcon html={ICONS.logout} className={className} />;
+}
+export function PxLogin({ className }: IconProps) {
+  return <RawIcon html={ICONS.login} className={className} />;
+}
+export function PxChevronDown({ className }: IconProps) {
+  return <RawIcon html={ICONS.chevronDown} className={className} />;
+}
+export function PxUndo({ className }: IconProps) {
+  return <RawIcon html={ICONS.undo} className={className} />;
 }
 
-export function PxLogin({ className }: IconProps) {
-  return (
-    <PxSvg className={className}>
-      <rect x="2" y="7" width="6" height="2" />
-      <rect x="6" y="5" width="2" height="2" />
-      <rect x="6" y="9" width="2" height="2" />
-      <rect x="8" y="7" width="2" height="2" />
-      <rect x="10" y="2" width="4" height="2" />
-      <rect x="12" y="4" width="2" height="8" />
-      <rect x="10" y="12" width="4" height="2" />
-    </PxSvg>
-  );
+const ACTIVITY_HTML: Record<ActivityCategory, string> = {
+  coding: ICONS.coding,
+  gaming: ICONS.gaming,
+  music: ICONS.musicAct,
+  meeting: ICONS.meeting,
+  studying: ICONS.studying,
+  eating: ICONS.eating,
+  chill: ICONS.chill,
+  afk: ICONS.afk,
+};
+
+export function PxActivityIcon({
+  category,
+  className = 'w-4 h-4',
+}: {
+  category: ActivityCategory;
+  className?: string;
+}) {
+  return <RawIcon html={ACTIVITY_HTML[category]} className={className} />;
 }
