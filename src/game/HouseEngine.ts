@@ -13,8 +13,10 @@ import {
   GRID_ROWS,
   ROOM_NATIVE_H,
   ROOM_NATIVE_W,
+  TILE_PX,
   assignSeats,
   buildBlockedSet,
+  gridToTopLeft,
   gridToWorld,
   worldToGrid,
   type SeatPose,
@@ -117,6 +119,7 @@ export interface HouseEngineCallbacks {
 export class HouseEngine {
   private app: Application;
   private world = new Container();
+  private floorLayer = new Container();
   private depthLayer = new Container();
   private overlayLayer = new Container();
   private furnitureVisuals: { item: (typeof FURNITURE)[number]; visual: FurnitureVisual }[] = [];
@@ -124,6 +127,7 @@ export class HouseEngine {
   private particles: FloatingParticle[] = [];
   private particleTextures = new Map<ParticleKind, Texture>();
   private blocked = buildBlockedSet();
+  private time = 0;
 
   private width = 440;
   private height = 340;
@@ -169,6 +173,7 @@ export class HouseEngine {
 
     const shell = buildRoomShell();
     this.world.addChild(shell.container);
+    this.world.addChild(this.floorLayer);
     this.world.addChild(this.depthLayer);
     this.world.addChild(this.overlayLayer);
     this.app.stage.addChild(this.world);
@@ -192,9 +197,13 @@ export class HouseEngine {
     for (const item of FURNITURE) {
       const visual = buildFurniture(item);
       this.furnitureVisuals.push({ item, visual });
-      const p = gridToWorld(item.x, item.y);
+      const p = gridToTopLeft(item.x, item.y);
       visual.container.position.set(p.x, p.y);
-      this.depthLayer.addChild(visual.container);
+      if (item.floorLayer) {
+        this.floorLayer.addChild(visual.container);
+      } else {
+        this.depthLayer.addChild(visual.container);
+      }
     }
 
     // Preload crisp 16-bit pixelarticons textures for reactions & ambient particles
@@ -463,7 +472,31 @@ export class HouseEngine {
   private update(dt: number): void {
     if (this.destroyed) return;
     const clampedDt = Math.min(dt, 0.05);
+    this.time += clampedDt;
     const now = Date.now();
+
+    // Animate LAN Party monitor pixels & network switch LEDs
+    for (const { item, visual } of this.furnitureVisuals) {
+      if (!visual.animated) continue;
+      const ag = visual.animated;
+      ag.clear();
+      if (item.kind === 'lan_switch') {
+        for (let led = 0; led < 4; led++) {
+          const on = Math.sin(this.time * (5 + led * 1.7) + led) > 0;
+          ag.rect(4 + led * 2, 5, 1, 1);
+          ag.fill({ color: on ? (led === 0 ? 0x4ade80 : 0xfbbf24) : 0x1e293b });
+        }
+      } else if (item.kind === 'lan_desk') {
+        const wTiles = item.w ?? 1;
+        for (let i = 0; i < wTiles; i++) {
+          const pulse = Math.sin(this.time * 4 + i * 1.3 + item.y) > 0.2;
+          if (pulse) {
+            ag.rect(i * TILE_PX + 6, 3, 3, 2);
+            ag.fill({ color: 0xffffff, alpha: 0.45 });
+          }
+        }
+      }
+    }
 
     for (const ent of this.entities.values()) {
       const speed = 3.2;
@@ -489,6 +522,10 @@ export class HouseEngine {
         ent.walkPhase += clampedDt * 8;
         const cycle = Math.floor(ent.walkPhase) % 4;
         walkFrame = cycle === 1 ? 1 : cycle === 3 ? 2 : 0;
+      } else if (ent.pose === 'gaming' || ent.pose === 'typing') {
+        ent.walkPhase += clampedDt * 5;
+        const cycle = Math.floor(ent.walkPhase) % 3;
+        walkFrame = cycle as 0 | 1 | 2;
       } else {
         ent.walkPhase = 0;
         walkFrame = 0;
@@ -544,8 +581,10 @@ export class HouseEngine {
     }
 
     for (const { item, visual } of this.furnitureVisuals) {
+      if (item.floorLayer) continue;
       const h = item.h ?? 1;
-      (visual.container as Container & { __depth?: number }).__depth = item.y + h - 1;
+      const bias = item.kind === 'lan_chair' ? -0.15 : 0;
+      (visual.container as Container & { __depth?: number }).__depth = item.y + h - 1 + bias;
     }
     this.depthLayer.children.sort((a, b) => {
       const da = (a as Container & { __depth?: number }).__depth ?? 0;

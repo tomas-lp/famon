@@ -189,10 +189,197 @@ export function buildRoomShell(): { container: Container; texture: Texture } {
 export interface FurnitureVisual {
   container: Container;
   animated?: Graphics;
+  texture?: Texture;
 }
 
-export function buildFurniture(_item: FurnitureItem): FurnitureVisual {
-  return { container: new Container() };
+/**
+ * Builds 16-bit Stardew Valley style furniture sprites in native pixel space (16px per tile).
+ */
+export function buildFurniture(item: FurnitureItem): FurnitureVisual {
+  const wTiles = item.w ?? 1;
+  const hTiles = item.h ?? 1;
+  const container = new Container();
+
+  if (item.kind === 'lan_rug') {
+    const W = wTiles * TILE_PX;
+    const H = hTiles * TILE_PX;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
+    const px = (x: number, y: number, w: number, h: number, col: string) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(x, y, w, h);
+    };
+
+    // Cozy Stardew woven burgundy & warm gold LAN rug with fringe tassels
+    px(2, 1, W - 4, H - 2, '#5a1e24'); // outer dark trim
+    px(3, 2, W - 6, H - 4, '#8f3138'); // burgundy body
+    px(5, 4, W - 10, H - 8, '#d9a452'); // gold woven border
+    px(6, 5, W - 12, H - 10, '#74262d'); // deep inner weave
+
+    // Subtle woven diamond accents
+    for (let gx = 10; gx < W - 12; gx += 12) {
+      for (let gy = 9; gy < H - 11; gy += 12) {
+        px(gx, gy, 2, 2, '#a33c43');
+        px(gx + 1, gy + 1, 1, 1, '#c88342');
+      }
+    }
+
+    // Little cream fringe tassels on left & right edges
+    for (let y = 3; y < H - 3; y += 3) {
+      px(0, y, 2, 1, '#f3d8a4');
+      px(W - 2, y, 2, 1, '#f3d8a4');
+    }
+
+    const texture = makePixelTexture(canvas);
+    container.addChild(new Sprite(texture));
+    return { container, texture };
+  }
+
+  if (item.kind === 'lan_desk') {
+    // 5-tile long sturdy wooden LAN party table with 5 glowing 16-bit PCs, keyboards & mice
+    const W = wTiles * TILE_PX;
+    const H = TILE_PX + 12; // extra 12px above tile top for monitors rising in 3/4 view
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
+    const px = (x: number, y: number, w: number, h: number, col: string) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(x, y, w, h);
+    };
+
+    const deskY = 10;
+    // Ground shadow under table
+    px(1, H - 3, W - 2, 3, 'rgba(38, 20, 12, 0.35)');
+    // Table legs
+    px(2, deskY + 11, 3, 6, '#3b1e0e');
+    px(3, deskY + 11, 1, 5, '#6b3b1e');
+    px(W - 5, deskY + 11, 3, 6, '#3b1e0e');
+    px(W - 4, deskY + 11, 1, 5, '#6b3b1e');
+    px(Math.floor(W / 2) - 1, deskY + 11, 3, 6, '#3b1e0e');
+
+    // Wooden desk top + front apron (3/4 oblique)
+    px(0, deskY, W, 14, '#2b160d'); // outline
+    px(1, deskY + 1, W - 2, 9, '#b87439'); // oak tabletop
+    px(1, deskY + 1, W - 2, 1, '#df9f57'); // sunlit top edge
+    px(1, deskY + 9, W - 2, 1, '#8c5123'); // front bevel
+    px(1, deskY + 10, W - 2, 3, '#7a441e'); // front apron
+
+    // Draw 5 individual 16-bit PC stations along the table!
+    const screenColors = ['#38bdf8', '#4ade80', '#c084fc', '#fb923c', '#f472b6'];
+    for (let i = 0; i < wTiles; i++) {
+      const sx = i * TILE_PX;
+      const scrColor = screenColors[(i + item.y) % screenColors.length];
+
+      // Desk plank seam
+      if (i > 0) px(sx, deskY + 1, 1, 9, '#9a5b2c');
+
+      // Monitor stand
+      px(sx + 6, deskY + 1, 4, 2, '#1e293b');
+      px(sx + 7, deskY - 1, 2, 2, '#334155');
+
+      // 16-bit monitor casing (sits above desk top)
+      px(sx + 2, deskY - 10, 12, 10, '#1a120f'); // dark outline
+      px(sx + 3, deskY - 9, 10, 8, '#475569'); // bezel
+      px(sx + 4, deskY - 8, 8, 6, '#0f172a'); // screen dark bg
+      // Glowing pixel game graphics on screen
+      px(sx + 5, deskY - 7, 6, 4, scrColor);
+      px(sx + 5, deskY - 7, 2, 1, '#ffffff');
+      // Tiny green power LED
+      px(sx + 11, deskY - 2, 1, 1, '#4ade80');
+
+      // Keyboard & mouse on desk
+      px(sx + 3, deskY + 4, 8, 3, '#1e293b');
+      px(sx + 4, deskY + 5, 6, 1, '#94a3b8');
+      px(sx + 12, deskY + 5, 2, 2, '#334155');
+      px(sx + 12, deskY + 5, 1, 1, scrColor);
+    }
+
+    // Little cozy mug on the far right corner
+    px(W - 4, deskY + 2, 3, 3, '#fff8e6');
+    px(W - 3, deskY + 2, 1, 1, '#7c2d12');
+
+    const texture = makePixelTexture(canvas);
+    const sprite = new Sprite(texture);
+    sprite.position.set(0, -12); // rise above tile top
+    const animated = new Graphics();
+    animated.position.set(0, -12);
+    container.addChild(sprite, animated);
+    return { container, animated, texture };
+  }
+
+  if (item.kind === 'lan_chair') {
+    const W = TILE_PX;
+    const H = TILE_PX;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
+    const px = (x: number, y: number, w: number, h: number, col: string) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(x, y, w, h);
+    };
+
+    // Cute 16-bit low-back ergonomic LAN gaming stool/chair
+    px(3, 12, 10, 3, 'rgba(38, 20, 12, 0.32)'); // shadow
+    // Wheel base & stem
+    px(4, 12, 8, 2, '#27272a');
+    px(7, 10, 2, 3, '#18181b');
+    // Seat cushion (charcoal with warm crimson trim so avatars sit visibly on it)
+    px(3, 5, 10, 6, '#1a120f'); // outline
+    px(4, 6, 8, 4, '#3f3f46'); // seat
+    px(5, 6, 6, 2, '#52525b'); // highlight
+    px(4, 9, 8, 1, '#dc2626'); // red gaming accent stripe
+
+    const texture = makePixelTexture(canvas);
+    container.addChild(new Sprite(texture));
+    return { container, texture };
+  }
+
+  if (item.kind === 'lan_switch') {
+    // Cozy wooden crate holding the LAN Party Ethernet switch/router with blinking LEDs!
+    const W = TILE_PX;
+    const H = TILE_PX + 6;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
+    const px = (x: number, y: number, w: number, h: number, col: string) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(x, y, w, h);
+    };
+
+    // Wooden side crate
+    px(1, 6, 14, 15, '#2b160d');
+    px(2, 7, 12, 13, '#9a5b2c');
+    px(2, 7, 12, 2, '#cf8f46');
+    px(3, 11, 10, 1, '#6b3b1e');
+    px(3, 15, 10, 1, '#6b3b1e');
+
+    // LAN Switch router box on top
+    px(2, 2, 12, 6, '#1a120f');
+    px(3, 3, 10, 4, '#334155');
+    px(4, 3, 8, 1, '#64748b');
+    // Tiny twin antennas
+    px(4, 0, 1, 3, '#1e293b');
+    px(11, 0, 1, 3, '#1e293b');
+
+    const texture = makePixelTexture(canvas);
+    const sprite = new Sprite(texture);
+    sprite.position.set(0, -6);
+    const animated = new Graphics();
+    animated.position.set(0, -6);
+    container.addChild(sprite, animated);
+    return { container, animated, texture };
+  }
+
+  return { container };
 }
 
 // Cache generated 16-bit chibi character textures for zero-cost 30fps animation
@@ -213,7 +400,7 @@ export function clearAvatarTextureCache(): void {
 export function renderAvatarCanvas(
   avatar: AvatarConfig,
   direction: Direction,
-  _pose: SeatPose,
+  pose: SeatPose,
   walkFrame: 0 | 1 | 2,
 ): HTMLCanvasElement {
   const W = 18;
@@ -247,12 +434,18 @@ export function renderAvatarCanvas(
   const isLeft = direction === 'left';
   const isRight = direction === 'right';
   const isSide = isLeft || isRight;
-  const bobY = walkFrame === 0 ? 0 : -1;
+  const isSeated = pose === 'gaming' || pose === 'sit' || pose === 'typing';
+  const bobY = isSeated ? 2 : walkFrame === 0 ? 0 : -1;
 
   // ── LEGS & SHOES (y = 18..22) ──
-  const leftStep = walkFrame === 1 ? -1 : 0;
-  const rightStep = walkFrame === 2 ? -1 : 0;
-  if (isSide) {
+  const leftStep = isSeated ? 0 : walkFrame === 1 ? -1 : 0;
+  const rightStep = isSeated ? 0 : walkFrame === 2 ? -1 : 0;
+  if (isSeated) {
+    // Tucked seated legs on chair
+    p(6, 19, 6, 2, pantsBase);
+    p(6, 21, 2, 1, shoesBase);
+    p(10, 21, 2, 1, shoesBase);
+  } else if (isSide) {
     const stride = walkFrame === 1 ? -1 : walkFrame === 2 ? 1 : 0;
     p(7 + stride, 18, 3, 2, pantsBase);
     p(7 + stride, 20, 3, 2, shoesBase);
@@ -289,9 +482,9 @@ export function renderAvatarCanvas(
     if (!isBack) {
       p(8, ty, 2, 1, skinShade);
     }
-    // Arms
-    const lArmY = ty + 1 + (walkFrame === 1 ? -1 : 0);
-    const rArmY = ty + 1 + (walkFrame === 2 ? -1 : 0);
+    // Arms (reach forward/tap when gaming!)
+    const lArmY = ty + 1 + (isSeated ? (walkFrame === 1 ? -1 : 0) : walkFrame === 1 ? -1 : 0);
+    const rArmY = ty + 1 + (isSeated ? (walkFrame === 2 ? -1 : 0) : walkFrame === 2 ? -1 : 0);
     p(4, lArmY, 2, 3, shirtBase);
     p(4, lArmY + 3, 2, 1, skinBase);
     p(12, rArmY, 2, 3, shirtDark);
