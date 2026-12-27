@@ -10,7 +10,7 @@ export type ActivityCategory =
 
 export type HairStyle = 'spiky' | 'short' | 'curly' | 'long' | 'bob' | 'beanie';
 export type Accessory = 'none' | 'headphones' | 'glasses' | 'cap' | 'catears';
-export type Direction = 'se' | 'sw' | 'ne' | 'nw';
+export type Direction = 'down' | 'up' | 'left' | 'right';
 
 export interface AvatarConfig {
   skin: string;
@@ -84,11 +84,10 @@ export interface SystemActivity {
 }
 
 export interface HouseHitbox {
-  cx: number;
-  cy: number;
-  rx: number;
-  ry: number;
-  wallHeight: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 export const ACTIVITY_META: Record<

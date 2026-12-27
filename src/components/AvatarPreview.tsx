@@ -8,7 +8,7 @@ interface AvatarPreviewProps {
   direction?: Direction;
 }
 
-export function AvatarPreview({ avatar, direction = 'se' }: AvatarPreviewProps) {
+export function AvatarPreview({ avatar, direction = 'down' }: AvatarPreviewProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   const appRef = useRef<Application | null>(null);
   const stageRef = useRef<Container | null>(null);
@@ -24,7 +24,8 @@ export function AvatarPreview({ avatar, direction = 'se' }: AvatarPreviewProps) 
         width: 120,
         height: 112,
         backgroundAlpha: 0,
-        antialias: true,
+        antialias: false,
+        roundPixels: true,
         resolution: Math.min(window.devicePixelRatio || 1, 2),
         autoDensity: true,
       })
@@ -33,11 +34,13 @@ export function AvatarPreview({ avatar, direction = 'se' }: AvatarPreviewProps) 
           app.destroy(true);
           return;
         }
+        const canvas = app.canvas as HTMLCanvasElement;
+        canvas.style.imageRendering = 'pixelated';
         el.innerHTML = '';
-        el.appendChild(app.canvas as HTMLCanvasElement);
+        el.appendChild(canvas);
         const container = new Container();
         container.position.set(60, 96);
-        container.scale.set(1.55);
+        container.scale.set(3.5);
         app.stage.addChild(container);
         appRef.current = app;
         stageRef.current = container;
@@ -61,7 +64,7 @@ export function AvatarPreview({ avatar, direction = 'se' }: AvatarPreviewProps) 
   }, [avatar, direction]);
 
   return (
-    <div className="w-[120px] h-[112px] rounded-2xl bg-slate-900/70 border border-cyan-400/20 flex items-center justify-center shrink-0">
+    <div className="w-[120px] h-[112px] rounded-2xl bg-[#2a1911]/85 border border-amber-500/30 flex items-center justify-center shrink-0">
       <div ref={ref} className="w-[120px] h-[112px]" />
     </div>
   );

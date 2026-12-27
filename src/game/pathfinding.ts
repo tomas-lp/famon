@@ -1,4 +1,4 @@
-import { GRID_SIZE } from './houseLayout';
+import { GRID_COLS, GRID_ROWS } from './houseLayout';
 import type { Direction, GridPos } from '../types/famon';
 
 function key(x: number, y: number): string {
@@ -9,9 +9,9 @@ export function getDirection(from: GridPos, to: GridPos): Direction {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   if (Math.abs(dx) >= Math.abs(dy)) {
-    return dx >= 0 ? 'se' : 'nw';
+    return dx >= 0 ? 'right' : 'left';
   }
-  return dy >= 0 ? 'sw' : 'ne';
+  return dy >= 0 ? 'down' : 'up';
 }
 
 export function findPath(
@@ -19,10 +19,10 @@ export function findPath(
   goal: GridPos,
   blocked: Set<string>,
 ): GridPos[] {
-  const sx = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(start.x)));
-  const sy = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(start.y)));
-  const gx = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(goal.x)));
-  const gy = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(goal.y)));
+  const sx = Math.max(0, Math.min(GRID_COLS - 1, Math.round(start.x)));
+  const sy = Math.max(0, Math.min(GRID_ROWS - 1, Math.round(start.y)));
+  const gx = Math.max(0, Math.min(GRID_COLS - 1, Math.round(goal.x)));
+  const gy = Math.max(0, Math.min(GRID_ROWS - 1, Math.round(goal.y)));
 
   if (sx === gx && sy === gy) return [];
 
@@ -62,7 +62,6 @@ export function findPath(
         path.unshift(prev);
         curKey = key(prev.x, prev.y);
       }
-      // Drop starting tile
       path.shift();
       return path;
     }
@@ -72,7 +71,7 @@ export function findPath(
     for (const d of dirs) {
       const nx = current.x + d.x;
       const ny = current.y + d.y;
-      if (nx < 0 || ny < 0 || nx >= GRID_SIZE || ny >= GRID_SIZE) continue;
+      if (nx < 0 || ny < 0 || nx >= GRID_COLS || ny >= GRID_ROWS) continue;
       const nk = key(nx, ny);
       if (closed.has(nk)) continue;
       if (blocked.has(nk) && !(nx === gx && ny === gy)) continue;

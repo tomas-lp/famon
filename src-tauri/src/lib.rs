@@ -21,21 +21,19 @@ const EXPANDED_HEIGHT: f64 = 660.0;
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HouseHitbox {
-    pub cx: f64,
-    pub cy: f64,
-    pub rx: f64,
-    pub ry: f64,
-    pub wall_height: f64,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
 }
 
 impl Default for HouseHitbox {
     fn default() -> Self {
         Self {
-            cx: COMPACT_WIDTH / 2.0,
-            cy: COMPACT_HEIGHT * 0.62,
-            rx: 185.0,
-            ry: 96.0,
-            wall_height: 118.0,
+            x: 24.0,
+            y: 20.0,
+            width: COMPACT_WIDTH - 48.0,
+            height: COMPACT_HEIGHT - 44.0,
         }
     }
 }
@@ -88,26 +86,14 @@ impl Default for SharedState {
 
 type AppState = Arc<Mutex<SharedState>>;
 
+/// Check if point (x, y) in logical window coordinates is inside the
+/// top-down 3/4 rectangular room silhouette (with small margin for border & pill).
 fn point_in_house(x: f64, y: f64, hb: HouseHitbox) -> bool {
     let margin = 10.0;
-    let dx = (x - hb.cx).abs();
-    let dy = y - hb.cy;
-
-    let rx = hb.rx + margin;
-    let ry = hb.ry + margin;
-    if (dx / rx) + (dy.abs() / ry) <= 1.0 {
-        return true;
-    }
-
-    let top_y = hb.cy - hb.wall_height - margin;
-    if y >= top_y && y <= hb.cy && dx <= rx {
-        let max_rise = hb.wall_height + hb.ry * (1.0 - (dx / rx).min(1.0)) + margin;
-        if (hb.cy - y) <= max_rise {
-            return true;
-        }
-    }
-
-    false
+    x >= hb.x - margin
+        && x <= hb.x + hb.width + margin
+        && y >= hb.y - margin
+        && y <= hb.y + hb.height + margin + 22.0
 }
 
 fn refresh_cached_geom(window: &WebviewWindow, state: &AppState) {

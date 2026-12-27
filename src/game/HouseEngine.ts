@@ -1,14 +1,14 @@
 import { Application, Container, Graphics, Text, TextStyle } from 'pixi.js';
 import {
   FURNITURE,
-  GRID_SIZE,
-  TILE_H,
-  TILE_W,
-  WALL_HEIGHT,
+  GRID_COLS,
+  GRID_ROWS,
+  ROOM_NATIVE_H,
+  ROOM_NATIVE_W,
   assignSeats,
   buildBlockedSet,
-  gridToIso,
-  isoToGrid,
+  gridToWorld,
+  worldToGrid,
   type SeatPose,
 } from './houseLayout';
 import { findPath, getDirection } from './pathfinding';
@@ -17,7 +17,6 @@ import {
   buildFurniture,
   buildRoomShell,
   type FurnitureVisual,
-  type RoomShellRefs,
 } from './pixelSprites';
 import {
   ACTIVITY_META,
@@ -37,6 +36,7 @@ interface AvatarEntity {
   pose: SeatPose;
   seatId?: string;
   walkPhase: number;
+  lastWalkFrame: 0 | 1 | 2;
   container: Container;
   avatarKey: string;
   sprite: Container;
@@ -66,16 +66,13 @@ export interface HouseEngineCallbacks {
 export class HouseEngine {
   private app: Application;
   private world = new Container();
-  private floorItemsLayer = new Container();
   private depthLayer = new Container();
   private overlayLayer = new Container();
-  private shell!: RoomShellRefs;
   private furnitureVisuals: { item: (typeof FURNITURE)[number]; visual: FurnitureVisual }[] = [];
   private entities = new Map<string, AvatarEntity>();
   private particles: FloatingParticle[] = [];
   private blocked = buildBlockedSet();
 
-  private time = 0;
   private width = 440;
   private height = 340;
   private expanded = false;
@@ -99,7 +96,8 @@ export class HouseEngine {
       width: this.width,
       height: this.height,
       backgroundAlpha: 0,
-      antialias: true,
+      antialias: false,
+      roundPixels: true,
       resolution: Math.min(window.devicePixelRatio || 1, 2),
       autoDensity: true,
     });
@@ -113,12 +111,12 @@ export class HouseEngine {
     canvas.style.display = 'block';
     canvas.style.width = '100%';
     canvas.style.height = '100%';
+    canvas.style.imageRendering = 'pixelated';
     containerEl.innerHTML = '';
     containerEl.appendChild(canvas);
 
-    this.shell = buildRoomShell();
-    this.world.addChild(this.shell.container);
-    this.world.addChild(this.floorItemsLayer);
+    const shell = buildRoomShell();
+    this.world.addChild(shell.container);
     this.world.addChild(this.depthLayer);
     this.world.addChild(this.overlayLayer);
     this.app.stage.addChild(this.world);
@@ -127,12 +125,12 @@ export class HouseEngine {
     this.world.on('pointerdown', (e) => {
       if (!this.expanded) return;
       const local = this.world.toLocal(e.global);
-      const grid = isoToGrid(local.x, local.y);
+      const grid = worldToGrid(local.x, local.y);
       if (
         grid.x >= 0 &&
         grid.y >= 0 &&
-        grid.x < GRID_SIZE &&
-        grid.y < GRID_SIZE &&
+        grid.x < GRID_COLS &&
+        grid.y < GRID_ROWS &&
         !this.blocked.has(`${grid.x},${grid.y}`)
       ) {
         this.callbacks.onTileClick?.(grid);
@@ -142,15 +140,9 @@ export class HouseEngine {
     for (const item of FURNITURE) {
       const visual = buildFurniture(item);
       this.furnitureVisuals.push({ item, visual });
-      const w = item.w ?? 1;
-      const h = item.h ?? 1;
-      const p = gridToIso(item.x + (w - 1) / 2, item.y + (h - 1) / 2);
+      const p = gridToWorld(item.x, item.y);
       visual.container.position.set(p.x, p.y);
-      if (item.depthOffset && item.depthOffset < 0) {
-        this.floorItemsLayer.addChild(visual.container);
-      } else {
-        this.depthLayer.addChild(visual.container);
-      }
+      this.depthLayer.addChild(visual.container);
     }
 
     this.layoutWorld();
@@ -168,27 +160,31 @@ export class HouseEngine {
   }
 
   private layoutWorld(): void {
-    const rawW = GRID_SIZE * TILE_W + 34;
-    const rawH = GRID_SIZE * TILE_H + WALL_HEIGHT + 68;
+    const padX = this.expanded ? 28 : 14;
+    const padY = this.expanded ? 28 : 26;
+    const maxScale = Math.min(
+      (this.width - padX) / ROOM_NATIVE_W,
+      (this.height - padY) / ROOM_NATIVE_H,
+    );
+    // Prefer crisp half-integer / integer pixel scale so 16-bit pixels stay razor sharp
+    const scale = Math.max(1, Math.floor(maxScale * 2) / 2);
 
-    const padX = this.expanded ? 36 : 16;
-    const padY = this.expanded ? 30 : 12;
-    const scale = Math.min((this.width - padX) / rawW, (this.height - padY) / rawH);
+    const renderedW = ROOM_NATIVE_W * scale;
+    const renderedH = ROOM_NATIVE_H * scale;
+    const ox = Math.floor((this.width - renderedW) / 2);
+    const oy = Math.floor((this.height - renderedH) / 2) - (this.expanded ? 0 : 8);
 
     this.world.scale.set(scale);
-    const centerYOffset = -WALL_HEIGHT * 0.42 + GRID_SIZE * TILE_H * 0.46;
-    this.world.position.set(this.width / 2, this.height / 2 - centerYOffset * scale);
+    this.world.position.set(ox, oy);
 
-    const center = gridToIso(GRID_SIZE / 2, GRID_SIZE / 2);
     const hb: HouseHitbox = {
-      cx: this.world.position.x + center.x * scale,
-      cy: this.world.position.y + center.y * scale,
-      rx: (GRID_SIZE * TILE_W * 0.5 + 16) * scale,
-      ry: (GRID_SIZE * TILE_H * 0.5 + 14) * scale,
-      wallHeight: (WALL_HEIGHT + 34) * scale,
+      x: ox,
+      y: oy,
+      width: renderedW,
+      height: renderedH,
     };
 
-    const key = `${Math.round(hb.cx)}-${Math.round(hb.cy)}-${Math.round(hb.rx)}-${Math.round(hb.ry)}-${Math.round(hb.wallHeight)}`;
+    const key = `${hb.x}-${hb.y}-${Math.round(hb.width)}-${Math.round(hb.height)}`;
     if (key !== this.lastHitboxKey) {
       this.lastHitboxKey = key;
       this.callbacks.onHitboxChange?.(hb);
@@ -209,8 +205,8 @@ export class HouseEngine {
       aliveIds.add(m.id);
 
       const seat = seatAssignments.get(m.id);
-      const goal: GridPos = m.targetPos ?? seat?.pos ?? { x: 5, y: 5 };
-      const targetFacing: Direction = seat?.facing ?? 'se';
+      const goal: GridPos = m.targetPos ?? seat?.pos ?? { x: 6, y: 4 };
+      const targetFacing: Direction = seat?.facing ?? 'down';
       const targetPose: SeatPose = m.targetPos
         ? 'stand'
         : seat?.pose ?? (m.activity === 'afk' ? 'sleep' : 'stand');
@@ -243,19 +239,12 @@ export class HouseEngine {
         entity.direction = entity.path.length > 0 ? entity.direction : targetFacing;
         entity.pose = entity.path.length > 0 ? 'stand' : targetPose;
 
-        const avatarKey = JSON.stringify(m.avatar) + `|${entity.direction}|${entity.pose}|${m.isSelf ? 1 : 0}`;
-        if (avatarKey !== entity.avatarKey) {
-          entity.container.removeChild(entity.sprite);
-          entity.sprite.destroy({ children: true });
-          entity.sprite = buildAvatarSprite(m.avatar, entity.direction, entity.pose, entity.walkPhase, m.isSelf);
-          entity.container.addChildAt(entity.sprite, 0);
-          entity.avatarKey = avatarKey;
-        }
+        this.refreshEntitySprite(entity, entity.path.length > 0 ? entity.lastWalkFrame : 0);
 
         entity.statusDot.clear();
-        entity.statusDot.circle(0, 0, 2.8);
+        entity.statusDot.circle(0, 0, 1.8);
         entity.statusDot.fill({ color: parseInt(ACTIVITY_META[m.activity].color.replace('#', ''), 16) });
-        entity.statusDot.stroke({ color: 0x0b0f17, width: 1 });
+        entity.statusDot.stroke({ color: 0x1a120f, width: 0.7 });
         entity.tag.text = m.name;
       }
     }
@@ -269,6 +258,26 @@ export class HouseEngine {
         this.entities.delete(id);
       }
     }
+  }
+
+  private refreshEntitySprite(entity: AvatarEntity, walkFrame: 0 | 1 | 2): void {
+    const avatarKey =
+      JSON.stringify(entity.member.avatar) +
+      `|${entity.direction}|${entity.pose}|${walkFrame}|${entity.member.isSelf ? 1 : 0}`;
+    if (avatarKey === entity.avatarKey) return;
+
+    entity.container.removeChild(entity.sprite);
+    entity.sprite.destroy({ children: true });
+    entity.sprite = buildAvatarSprite(
+      entity.member.avatar,
+      entity.direction,
+      entity.pose,
+      walkFrame,
+      entity.member.isSelf,
+    );
+    entity.container.addChildAt(entity.sprite, 0);
+    entity.avatarKey = avatarKey;
+    entity.lastWalkFrame = walkFrame;
   }
 
   syncReactions(reactions: FloatingReaction[]): void {
@@ -302,23 +311,24 @@ export class HouseEngine {
     container.addChild(sprite);
 
     const statusDot = new Graphics();
-    statusDot.circle(0, 0, 2.8);
+    statusDot.circle(0, 0, 1.8);
     statusDot.fill({ color: parseInt(ACTIVITY_META[member.activity].color.replace('#', ''), 16) });
-    statusDot.stroke({ color: 0x0b0f17, width: 1 });
+    statusDot.stroke({ color: 0x1a120f, width: 0.7 });
 
     const tag = new Text({
       text: member.name,
       style: new TextStyle({
         fontFamily: '"Space Grotesk", sans-serif',
-        fontSize: 9.5,
+        fontSize: 14,
         fontWeight: '700',
-        fill: member.isSelf ? '#67e8f9' : '#f8fafc',
-        stroke: { color: '#020617', width: 2.5 },
+        fill: member.isSelf ? '#fef08a' : '#fffbeb',
+        stroke: { color: '#1a120f', width: 3.5 },
       }),
     });
+    tag.scale.set(0.45);
     tag.anchor.set(0.5, 1);
-    tag.position.set(0, -49);
-    statusDot.position.set(-tag.width / 2 - 5, -53);
+    tag.position.set(0, -24);
+    statusDot.position.set(-tag.width / 2 - 3.5, -26.5);
     container.addChild(tag, statusDot);
 
     const bubbleContainer = new Container();
@@ -327,16 +337,17 @@ export class HouseEngine {
       text: '',
       style: new TextStyle({
         fontFamily: '"Space Grotesk", sans-serif',
-        fontSize: 9.5,
+        fontSize: 14,
         fontWeight: '600',
-        fill: '#0f172a',
+        fill: '#26140c',
         wordWrap: true,
-        wordWrapWidth: 118,
+        wordWrapWidth: 160,
       }),
     });
+    bubbleText.scale.set(0.45);
     bubbleText.anchor.set(0.5, 1);
     bubbleContainer.addChild(bubbleBg, bubbleText);
-    bubbleContainer.position.set(0, -64);
+    bubbleContainer.position.set(0, -32);
     bubbleContainer.visible = false;
     this.overlayLayer.addChild(bubbleContainer);
 
@@ -348,9 +359,10 @@ export class HouseEngine {
       direction,
       pose,
       seatId,
-      walkPhase: Math.random() * Math.PI * 2,
+      walkPhase: 0,
+      lastWalkFrame: 0,
       container,
-      avatarKey: JSON.stringify(member.avatar) + `|${direction}|${pose}|${member.isSelf ? 1 : 0}`,
+      avatarKey: JSON.stringify(member.avatar) + `|${direction}|${pose}|0|${member.isSelf ? 1 : 0}`,
       sprite,
       tag,
       statusDot,
@@ -363,35 +375,33 @@ export class HouseEngine {
   }
 
   private spawnEmojiBurst(pos: GridPos, emoji: string): void {
-    const iso = gridToIso(pos.x, pos.y);
+    const p = gridToWorld(pos.x, pos.y);
     const node = new Text({
       text: emoji,
-      style: new TextStyle({ fontSize: 16 }),
+      style: new TextStyle({ fontSize: 18 }),
     });
+    node.scale.set(0.55);
     node.anchor.set(0.5);
-    node.position.set(iso.x + (Math.random() - 0.5) * 14, iso.y - 52);
+    node.position.set(p.x + (Math.random() - 0.5) * 6, p.y - 26);
     this.overlayLayer.addChild(node);
     this.particles.push({
       node,
-      vx: (Math.random() - 0.5) * 14,
-      vy: -26 - Math.random() * 14,
+      vx: (Math.random() - 0.5) * 6,
+      vy: -14 - Math.random() * 6,
       life: 0,
-      maxLife: 1.8,
+      maxLife: 1.6,
     });
   }
 
   private update(dt: number): void {
     if (this.destroyed) return;
     const clampedDt = Math.min(dt, 0.05);
-    this.time += clampedDt;
-
-    const neonPulse = 0.85 + Math.sin(this.time * 2.2) * 0.15;
-    this.shell.neonSign.alpha = neonPulse;
-    this.shell.neonGlow.alpha = 0.65 + Math.sin(this.time * 2.2) * 0.35;
-
     const now = Date.now();
+
     for (const ent of this.entities.values()) {
-      const speed = 2.6;
+      const speed = 3.2;
+      let walkFrame: 0 | 1 | 2 = 0;
+
       if (ent.path.length > 0) {
         const target = ent.path[0];
         const dx = target.x - ent.pos.x;
@@ -409,36 +419,41 @@ export class HouseEngine {
             ent.direction = newDir;
           }
         }
-        ent.walkPhase += clampedDt * 9.5;
+        ent.walkPhase += clampedDt * 8;
+        const cycle = Math.floor(ent.walkPhase) % 4;
+        walkFrame = cycle === 1 ? 1 : cycle === 3 ? 2 : 0;
       } else {
-        ent.walkPhase += clampedDt * 2.4;
+        ent.walkPhase = 0;
+        walkFrame = 0;
       }
 
-      const iso = gridToIso(ent.pos.x, ent.pos.y);
+      this.refreshEntitySprite(ent, walkFrame);
+
+      const worldPos = gridToWorld(ent.pos.x, ent.pos.y);
       let shakeX = 0;
       if (ent.pokeShake > 0) {
         ent.pokeShake = Math.max(0, ent.pokeShake - clampedDt);
-        shakeX = Math.sin(ent.pokeShake * 45) * 4 * ent.pokeShake;
+        shakeX = Math.sin(ent.pokeShake * 45) * 2 * ent.pokeShake;
       }
-      ent.container.position.set(iso.x + shakeX, iso.y);
+      ent.container.position.set(Math.round(worldPos.x + shakeX), Math.round(worldPos.y));
 
       const speech = ent.member.speech;
       if (speech && speech.expiresAt > now) {
         ent.bubbleContainer.visible = true;
-        ent.bubbleContainer.position.set(iso.x + shakeX, iso.y - 62);
+        ent.bubbleContainer.position.set(worldPos.x + shakeX, worldPos.y - 31);
         if (ent.lastSpeechText !== speech.text) {
           ent.lastSpeechText = speech.text;
           ent.bubbleText.text = speech.text;
-          const padX = 8;
-          const padY = 5;
-          const bw = Math.max(36, ent.bubbleText.width + padX * 2);
+          const padX = 4.5;
+          const padY = 3;
+          const bw = Math.max(20, ent.bubbleText.width + padX * 2);
           const bh = ent.bubbleText.height + padY * 2;
           ent.bubbleBg.clear();
-          ent.bubbleBg.roundRect(-bw / 2, -bh, bw, bh, 7);
-          ent.bubbleBg.fill({ color: 0xf8fafc, alpha: 0.96 });
-          ent.bubbleBg.stroke({ color: 0x0f172a, width: 1.5 });
-          ent.bubbleBg.poly([-4, 0, 4, 0, 0, 6]);
-          ent.bubbleBg.fill({ color: 0xf8fafc, alpha: 0.96 });
+          ent.bubbleBg.roundRect(-bw / 2, -bh, bw, bh, 3.5);
+          ent.bubbleBg.fill({ color: 0xfffbeb, alpha: 0.96 });
+          ent.bubbleBg.stroke({ color: 0x3b1e0e, width: 1 });
+          ent.bubbleBg.poly([-2.5, 0, 2.5, 0, 0, 3.5]);
+          ent.bubbleBg.fill({ color: 0xfffbeb, alpha: 0.96 });
           ent.bubbleText.position.set(0, -padY);
         }
         const remaining = (speech.expiresAt - now) / 1000;
@@ -449,7 +464,7 @@ export class HouseEngine {
 
       ent.tag.visible = this.expanded || ent.id === this.selectedId || !!ent.member.isSelf;
       ent.statusDot.visible = ent.tag.visible;
-      ent.statusDot.position.set(-ent.tag.width / 2 - 5, -53);
+      ent.statusDot.position.set(-ent.tag.width / 2 - 3.5, -26.5);
 
       if (ent.member.activity === 'afk' && Math.random() < clampedDt * 0.45) {
         this.spawnEmojiBurst(ent.pos, '💤');
@@ -457,15 +472,13 @@ export class HouseEngine {
         this.spawnEmojiBurst(ent.pos, Math.random() > 0.5 ? '🎵' : '🎶');
       }
 
-      (ent.container as Container & { __depth?: number }).__depth = ent.pos.x + ent.pos.y + 0.15;
+      // Top-down 3/4 Y-sorting!
+      (ent.container as Container & { __depth?: number }).__depth = ent.pos.y + 0.1;
     }
 
     for (const { item, visual } of this.furnitureVisuals) {
-      if (item.depthOffset && item.depthOffset < 0) continue;
-      const w = item.w ?? 1;
       const h = item.h ?? 1;
-      (visual.container as Container & { __depth?: number }).__depth =
-        item.x + w - 1 + (item.y + h - 1) + (item.depthOffset ?? 0);
+      (visual.container as Container & { __depth?: number }).__depth = item.y + h - 1;
     }
     this.depthLayer.children.sort((a, b) => {
       const da = (a as Container & { __depth?: number }).__depth ?? 0;
