@@ -9,9 +9,10 @@
     margin: 0;
     padding: 0;
     background: transparent !important;
-    font-family: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
-    color: #f8fafc;
+    font-family: "Pixelify Sans", monospace;
+    color: #3b1e0e;
     overflow: hidden;
+    -webkit-font-smoothing: none;
   }
 }
 
@@ -19,28 +20,138 @@
   font-family: "Silkscreen", monospace;
 }
 
-.neon-border {
+.font-pixel-body {
+  font-family: "Pixelify Sans", monospace;
+}
+
+/* Stardew Valley 16-bit wooden outer window frame */
+.sdv-window {
+  background-color: #f7e4bc;
+  border: 3px solid #3b1e0e;
+  border-radius: 4px;
   box-shadow:
-    0 0 0 1px rgba(0, 229, 255, 0.25),
-    0 20px 60px rgba(2, 6, 23, 0.75);
+    inset 0 0 0 3px #9a5b2c,
+    inset 0 0 0 5px #d99b52,
+    inset 0 0 0 7px #5c3116,
+    0 6px 0 rgba(43, 22, 12, 0.35);
 }
 
-.glass-panel {
-  background: linear-gradient(165deg, rgba(15, 23, 42, 0.94) 0%, rgba(10, 15, 28, 0.96) 100%);
-  backdrop-filter: blur(18px);
+/* Compact wooden badge for widget mode */
+.sdv-pill {
+  background-color: #f7e4bc;
+  border: 2px solid #3b1e0e;
+  border-radius: 3px;
+  box-shadow:
+    inset 0 0 0 2px #c88642,
+    inset 0 0 0 3px #7a441e,
+    0 3px 0 rgba(43, 22, 12, 0.35);
 }
 
-/* Custom sleek dark scrollbar */
+/* Inset parchment panel / card */
+.sdv-card {
+  background-color: #fff4d8;
+  border: 2px solid #7a441e;
+  border-radius: 3px;
+  box-shadow:
+    inset 2px 2px 0 #ffffff,
+    inset -2px -2px 0 #e3c185;
+}
+
+.sdv-card-active {
+  background-color: #ffe8a3;
+  border: 2px solid #3b1e0e;
+  border-radius: 3px;
+  box-shadow:
+    inset 2px 2px 0 #fff7d6,
+    inset -2px -2px 0 #d69c42;
+}
+
+/* Classic 16-bit tactile button */
+.sdv-btn {
+  background-color: #eed19b;
+  color: #3b1e0e;
+  border: 2px solid #3b1e0e;
+  border-radius: 3px;
+  box-shadow:
+    inset 2px 2px 0 #fff4d8,
+    inset -2px -2px 0 #b87e3c;
+  transition: transform 60ms ease, background-color 80ms ease;
+}
+
+.sdv-btn:hover {
+  background-color: #f7dfad;
+}
+
+.sdv-btn:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 2px 2px 0 #b87e3c,
+    inset -1px -1px 0 #fff4d8;
+}
+
+/* Primary Stardew leaf-green action button */
+.sdv-btn-green {
+  background-color: #5b9e38;
+  color: #fffbeb;
+  border: 2px solid #264215;
+  border-radius: 3px;
+  box-shadow:
+    inset 2px 2px 0 #8ad158,
+    inset -2px -2px 0 #39691f;
+  transition: transform 60ms ease, background-color 80ms ease;
+}
+
+.sdv-btn-green:hover {
+  background-color: #6ab043;
+}
+
+.sdv-btn-green:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 2px 2px 0 #39691f,
+    inset -1px -1px 0 #8ad158;
+}
+
+/* Wood header bar */
+.sdv-header {
+  background-color: #b56f36;
+  color: #fff6dc;
+  border-bottom: 3px solid #3b1e0e;
+  box-shadow:
+    inset 0 2px 0 #db9a54,
+    inset 0 -2px 0 #7a441e;
+}
+
+/* Inset parchment text input */
+.sdv-input {
+  background-color: #fff8e6;
+  color: #3b1e0e;
+  border: 2px solid #6b3b1e;
+  border-radius: 3px;
+  box-shadow: inset 2px 2px 0 #e6cc98;
+}
+
+.sdv-input:focus {
+  border-color: #3b1e0e;
+  background-color: #ffffff;
+}
+
+.sdv-input::placeholder {
+  color: #9e7348;
+}
+
+/* Pixel-styled warm wooden scrollbar */
 .famon-scroll::-webkit-scrollbar {
-  width: 5px;
+  width: 8px;
 }
 .famon-scroll::-webkit-scrollbar-track {
-  background: transparent;
+  background: #e5c68f;
+  border-left: 2px solid #8c5527;
 }
 .famon-scroll::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.24);
-  border-radius: 9999px;
+  background: #a4632f;
+  border: 2px solid #3b1e0e;
 }
 .famon-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 229, 255, 0.45);
+  background: #bd773c;
 }

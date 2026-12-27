@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { LogIn, UserPlus, Sparkles } from 'lucide-react';
 import { startWindowDrag } from '../lib/tauriBridge';
+import { PxHome, PxLogin } from './PixelIcons';
 
 interface LoginScreenProps {
   onEmailAuth: (
@@ -44,56 +44,52 @@ export function LoginScreen({
   };
 
   return (
-    <div className="w-full h-full p-2.5">
-      <div className="w-full h-full rounded-3xl glass-panel neon-border border border-cyan-400/25 flex flex-col overflow-hidden">
-        {/* Draggable header */}
+    <div className="w-full h-full p-2">
+      <div className="w-full h-full sdv-window flex flex-col overflow-hidden p-[7px]">
+        {/* Draggable wood header */}
         <div
           onPointerDown={() => void startWindowDrag()}
-          className="pt-6 pb-4 px-6 text-center cursor-move shrink-0"
+          className="sdv-header px-5 py-4 text-center cursor-move shrink-0"
         >
-          <div className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-cyan-400/15 border border-cyan-400/35 mb-3">
-            <Sparkles className="w-5 h-5 text-cyan-300" />
+          <div className="inline-flex items-center justify-center w-11 h-11 sdv-card mb-2">
+            <PxHome className="w-7 h-7" />
           </div>
-          <h1 className="font-pixel text-xl text-cyan-300 tracking-widest drop-shadow-[0_0_10px_rgba(0,229,255,0.65)]">
+          <h1 className="font-pixel text-lg text-[#fff8e6] tracking-widest [text-shadow:2px_2px_0_#3b1e0e]">
             FAMON
           </h1>
-          <p className="mt-1 text-xs text-slate-400">
-            Iniciá sesión una sola vez para entrar a la sala con tus amigos.
+          <p className="mt-0.5 text-xs text-[#ffebc2]">
+            Iniciá sesión una vez para entrar a la sala.
           </p>
         </div>
 
-        {/* Form body */}
-        <div className="flex-1 px-6 pb-6 flex flex-col justify-center">
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-950/90 border border-slate-800 mb-4">
+        {/* Parchment form body */}
+        <div className="flex-1 px-5 py-4 flex flex-col justify-center bg-[#f7e4bc]">
+          <div className="grid grid-cols-2 gap-1.5 mb-3.5">
             <button
               type="button"
               onClick={() => setMode('signin')}
-              className={`py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                mode === 'signin'
-                  ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/30'
-                  : 'text-slate-400 hover:text-slate-200 border border-transparent'
+              className={`py-1.5 font-pixel text-[10px] cursor-pointer ${
+                mode === 'signin' ? 'sdv-card-active text-[#3b1e0e]' : 'sdv-btn opacity-80'
               }`}
             >
-              Iniciar sesión
+              ENTRAR
             </button>
             <button
               type="button"
               onClick={() => setMode('signup')}
-              className={`py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                mode === 'signup'
-                  ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/30'
-                  : 'text-slate-400 hover:text-slate-200 border border-transparent'
+              className={`py-1.5 font-pixel text-[10px] cursor-pointer ${
+                mode === 'signup' ? 'sdv-card-active text-[#3b1e0e]' : 'sdv-btn opacity-80'
               }`}
             >
-              Crear cuenta
+              CREAR CUENTA
             </button>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-3">
+          <form onSubmit={handleSubmit} className="space-y-2.5">
             {mode === 'signup' && (
               <div>
-                <label className="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">
-                  Nombre en la sala
+                <label className="block font-pixel text-[9px] text-[#6e3f1d] mb-1">
+                  NOMBRE EN LA SALA
                 </label>
                 <input
                   type="text"
@@ -102,14 +98,14 @@ export function LoginScreen({
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder="Ej: Tomás"
-                  className="w-full bg-slate-950/90 border border-slate-700 focus:border-cyan-400/60 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none"
+                  className="w-full sdv-input px-2.5 py-1.5 text-sm outline-none"
                 />
               </div>
             )}
 
             <div>
-              <label className="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">
-                Email
+              <label className="block font-pixel text-[9px] text-[#6e3f1d] mb-1">
+                EMAIL
               </label>
               <input
                 type="email"
@@ -118,13 +114,13 @@ export function LoginScreen({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="tu@email.com"
-                className="w-full bg-slate-950/90 border border-slate-700 focus:border-cyan-400/60 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none"
+                className="w-full sdv-input px-2.5 py-1.5 text-sm outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">
-                Contraseña
+              <label className="block font-pixel text-[9px] text-[#6e3f1d] mb-1">
+                CONTRASEÑA
               </label>
               <input
                 type="password"
@@ -133,18 +129,18 @@ export function LoginScreen({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Mínimo 6 caracteres"
-                className="w-full bg-slate-950/90 border border-slate-700 focus:border-cyan-400/60 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none"
+                className="w-full sdv-input px-2.5 py-1.5 text-sm outline-none"
               />
             </div>
 
             {authError && (
-              <p className="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/25 rounded-xl px-3 py-2 leading-snug">
+              <p className="text-xs text-[#7f1d1d] bg-[#fee2e2] border-2 border-[#b91c1c] rounded-[3px] px-2.5 py-1.5 leading-snug">
                 {authError}
               </p>
             )}
 
             {authInfo && (
-              <p className="text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-3 py-2 leading-snug">
+              <p className="text-xs text-[#1f5214] bg-[#dcfce7] border-2 border-[#4d8c2c] rounded-[3px] px-2.5 py-1.5 leading-snug">
                 {authInfo}
               </p>
             )}
@@ -152,33 +148,29 @@ export function LoginScreen({
             <button
               type="submit"
               disabled={busy}
-              className="w-full py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+              className="w-full py-2 sdv-btn-green disabled:opacity-50 font-pixel text-[10px] flex items-center justify-center gap-2 cursor-pointer"
             >
-              {mode === 'signup' ? (
-                <UserPlus className="w-4 h-4" />
-              ) : (
-                <LogIn className="w-4 h-4" />
-              )}
+              <PxLogin className="w-4 h-4" />
               {busy
-                ? 'Ingresando...'
+                ? 'INGRESANDO...'
                 : mode === 'signup'
-                  ? 'Crear cuenta y entrar'
-                  : 'Entrar a famon'}
+                  ? 'CREAR Y ENTRAR'
+                  : 'ENTRAR A FAMON'}
             </button>
           </form>
 
-          <div className="my-3.5 flex items-center gap-2">
-            <div className="h-px flex-1 bg-slate-800" />
-            <span className="text-[10px] text-slate-500 uppercase">o</span>
-            <div className="h-px flex-1 bg-slate-800" />
+          <div className="my-3 flex items-center gap-2">
+            <div className="h-[2px] flex-1 bg-[#c99b59]" />
+            <span className="font-pixel text-[9px] text-[#855226]">O</span>
+            <div className="h-[2px] flex-1 bg-[#c99b59]" />
           </div>
 
           <button
             type="button"
             onClick={onDiscordLogin}
-            className="w-full py-2.5 rounded-xl bg-[#5865F2] hover:bg-[#4752C4] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+            className="w-full py-2 sdv-btn font-pixel text-[10px] flex items-center justify-center gap-2 cursor-pointer"
           >
-            <LogIn className="w-4 h-4" /> Continuar con Discord
+            <PxLogin className="w-4 h-4" /> CONTINUAR CON DISCORD
           </button>
         </div>
       </div>

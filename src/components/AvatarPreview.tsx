@@ -64,7 +64,7 @@ export function AvatarPreview({ avatar, direction = 'down' }: AvatarPreviewProps
   }, [avatar, direction]);
 
   return (
-    <div className="w-[120px] h-[112px] rounded-2xl bg-[#2a1911]/85 border border-amber-500/30 flex items-center justify-center shrink-0">
+    <div className="w-[120px] h-[112px] sdv-card flex items-center justify-center shrink-0">
       <div ref={ref} className="w-[120px] h-[112px]" />
     </div>
   );

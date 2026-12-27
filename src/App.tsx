@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Minimize2, Pin, PinOff, Shield, ShieldOff } from 'lucide-react';
 import { IsometricCanvas } from './components/IsometricCanvas';
 import { ExpandedPanel } from './components/ExpandedPanel';
 import { LoginScreen } from './components/LoginScreen';
+import { PxMinimize, PxPin, PxPinOff, PxShield, PxShieldOff } from './components/PixelIcons';
 import {
   FamonRealtimeClient,
   isSupabaseEnvReady,
@@ -479,9 +479,9 @@ export default function App() {
   if (authStatus === 'loading') {
     return (
       <div className="w-full h-full flex items-center justify-center bg-transparent">
-        <div className="px-4 py-2 rounded-2xl glass-panel border border-cyan-400/30 flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-          <span className="font-pixel text-xs text-cyan-200 tracking-wider">FAMON</span>
+        <div className="px-4 py-2 sdv-pill flex items-center gap-2">
+          <span className="w-2 h-2 bg-[#5b9e38] border border-[#264215]" />
+          <span className="font-pixel text-[10px] text-[#3b1e0e] tracking-wider">FAMON</span>
         </div>
       </div>
     );
@@ -521,16 +521,16 @@ export default function App() {
         />
         <div
           onClick={() => void handleToggleExpand(true)}
-          className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-slate-950/75 border border-cyan-400/35 backdrop-blur-md flex items-center gap-1.5 cursor-pointer hover:border-cyan-300/70 transition"
+          className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 sdv-pill flex items-center gap-1.5 cursor-pointer hover:bg-[#fff4d8]"
           title="Click para abrir famon"
         >
           <span
-            className={`w-1.5 h-1.5 rounded-full ${
-              realtimeConnected ? 'bg-emerald-400 animate-pulse' : 'bg-cyan-400'
+            className={`w-2 h-2 border border-[#3b1e0e] ${
+              realtimeConnected ? 'bg-[#5b9e38]' : 'bg-[#d97706]'
             }`}
           />
-          <span className="font-pixel text-[9px] text-cyan-200 tracking-wider">FAMON</span>
-          <span className="text-[10px] text-slate-300 font-semibold">{onlineCount}</span>
+          <span className="font-pixel text-[9px] text-[#3b1e0e] tracking-wider">FAMON</span>
+          <span className="font-pixel text-[9px] text-[#7a441e]">{onlineCount}</span>
         </div>
       </div>
     );
@@ -539,25 +539,25 @@ export default function App() {
   // ── EXPANDED HANGOUT WINDOW ──
   return (
     <div className="w-full h-full p-2">
-      <div className="w-full h-full rounded-3xl overflow-hidden glass-panel neon-border flex flex-col border border-cyan-400/25">
+      <div className="w-full h-full sdv-window p-[7px] flex flex-col overflow-hidden">
         <header
           onPointerDown={(e) => {
             if ((e.target as HTMLElement).closest('button')) return;
             void startWindowDrag();
           }}
-          className="h-12 px-4 flex items-center justify-between border-b border-slate-800/80 bg-slate-950/55 shrink-0 cursor-move"
+          className="h-12 px-4 sdv-header flex items-center justify-between shrink-0 cursor-move"
         >
           <div className="flex items-center gap-3">
-            <span className="font-pixel text-sm text-cyan-300 tracking-widest drop-shadow-[0_0_8px_rgba(0,229,255,0.65)]">
+            <span className="font-pixel text-sm text-[#fff8e6] tracking-widest [text-shadow:2px_2px_0_#3b1e0e]">
               FAMON
             </span>
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/25 flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            <span className="text-xs font-bold px-2 py-0.5 bg-[#fff4d8] text-[#2c5c19] border-2 border-[#3b1e0e] rounded-[3px] flex items-center gap-1.5">
+              <span className="w-2 h-2 bg-[#5b9e38] border border-[#264215]" />
               {onlineCount} en sala
             </span>
             {selfManual && (
-              <span className="text-[10px] text-amber-300/90 bg-amber-400/10 border border-amber-400/25 px-2 py-0.5 rounded-full">
-                Estado manual
+              <span className="text-xs font-bold text-[#6e3f1d] bg-[#ffe8a3] border-2 border-[#3b1e0e] rounded-[3px] px-2 py-0.5">
+                Manual
               </span>
             )}
           </div>
@@ -568,14 +568,12 @@ export default function App() {
                 const updated = await setPrivacyPaused(!settings.privacyPaused);
                 setSettings((s) => updated ?? { ...s, privacyPaused: !s.privacyPaused });
               }}
-              className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 border transition cursor-pointer ${
-                settings.privacyPaused
-                  ? 'bg-amber-500/20 border-amber-400/40 text-amber-200'
-                  : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-cyan-400/40'
+              className={`h-8 px-2 flex items-center justify-center cursor-pointer ${
+                settings.privacyPaused ? 'sdv-card-active text-[#9c3723]' : 'sdv-btn text-[#3b1e0e]'
               }`}
               title={settings.privacyPaused ? 'Reanudar detección automática' : 'Pausar detección (privacidad)'}
             >
-              {settings.privacyPaused ? <ShieldOff className="w-3.5 h-3.5" /> : <Shield className="w-3.5 h-3.5" />}
+              {settings.privacyPaused ? <PxShieldOff className="w-4 h-4" /> : <PxShield className="w-4 h-4" />}
             </button>
 
             <button
@@ -583,30 +581,28 @@ export default function App() {
                 const updated = await setAlwaysOnTop(!settings.alwaysOnTop);
                 setSettings((s) => updated ?? { ...s, alwaysOnTop: !s.alwaysOnTop });
               }}
-              className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 border transition cursor-pointer ${
-                settings.alwaysOnTop
-                  ? 'bg-cyan-400/15 border-cyan-400/40 text-cyan-200'
-                  : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
+              className={`h-8 px-2 flex items-center justify-center cursor-pointer ${
+                settings.alwaysOnTop ? 'sdv-card-active text-[#3b1e0e]' : 'sdv-btn text-[#7a4b25]'
               }`}
               title={settings.alwaysOnTop ? 'Siempre arriba activo' : 'Pegado al escritorio'}
             >
-              {settings.alwaysOnTop ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
+              {settings.alwaysOnTop ? <PxPin className="w-4 h-4" /> : <PxPinOff className="w-4 h-4" />}
             </button>
 
             <button
               onClick={() => void handleToggleExpand(false)}
-              className="h-7 px-2.5 rounded-lg bg-slate-800/90 hover:bg-cyan-500/20 border border-slate-700 hover:border-cyan-400/40 text-slate-200 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer"
+              className="h-8 px-2.5 sdv-btn font-pixel text-[9px] flex items-center gap-1.5 cursor-pointer"
               title="Minimizar a widget (Esc)"
             >
-              <Minimize2 className="w-3.5 h-3.5" />
-              Widget
+              <PxMinimize className="w-3.5 h-3.5" />
+              WIDGET
             </button>
           </div>
         </header>
 
         <div className="flex-1 min-h-0 flex">
-          <div className="flex-1 min-w-0 flex flex-col relative">
-            <div className="flex-1 min-h-0 relative bg-[radial-gradient(circle_at_50%_40%,rgba(14,165,233,0.10),transparent_65%)]">
+          <div className="flex-1 min-w-0 flex flex-col relative bg-[#efe0b8]">
+            <div className="flex-1 min-h-0 relative">
               <IsometricCanvas
                 expanded={true}
                 members={members}
@@ -616,14 +612,14 @@ export default function App() {
                 onTileClick={(pos) => setSelfTargetPos(pos)}
                 onExpandWidget={() => {}}
               />
-              <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-slate-950/65 border border-slate-800 text-[10px] text-slate-400 pointer-events-none">
+              <div className="absolute top-2.5 left-2.5 px-2.5 py-0.5 sdv-card text-xs text-[#6e3f1d] pointer-events-none">
                 Click en el piso para caminar
               </div>
             </div>
 
-            <div className="px-3 py-2.5 border-t border-slate-800/80 bg-slate-950/60 flex items-center gap-1.5 overflow-x-auto">
-              <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mr-1 shrink-0">
-                Estado:
+            <div className="px-3 py-2 border-t-[3px] border-[#3b1e0e] bg-[#dfbc7e] flex items-center gap-1.5 overflow-x-auto">
+              <span className="font-pixel text-[8px] text-[#5c3116] mr-1 shrink-0">
+                ESTADO:
               </span>
               {(Object.keys(ACTIVITY_META) as ActivityCategory[]).map((cat) => {
                 const meta = ACTIVITY_META[cat];
@@ -632,12 +628,9 @@ export default function App() {
                   <button
                     key={cat}
                     onClick={() => handleSelectActivity(cat)}
-                    className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold flex items-center gap-1 border shrink-0 transition cursor-pointer ${
-                      active
-                        ? 'border-cyan-400/50 text-white'
-                        : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                    className={`px-2 py-1 text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer ${
+                      active ? 'sdv-card-active text-[#3b1e0e]' : 'sdv-btn text-[#5c3116]'
                     }`}
-                    style={active ? { background: meta.bg, color: meta.color } : undefined}
                     title={meta.label}
                   >
                     <span>{meta.emoji}</span>

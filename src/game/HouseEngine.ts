@@ -318,11 +318,11 @@ export class HouseEngine {
     const tag = new Text({
       text: member.name,
       style: new TextStyle({
-        fontFamily: '"Space Grotesk", sans-serif',
-        fontSize: 14,
+        fontFamily: '"Pixelify Sans", monospace',
+        fontSize: 15,
         fontWeight: '700',
         fill: member.isSelf ? '#fef08a' : '#fffbeb',
-        stroke: { color: '#1a120f', width: 3.5 },
+        stroke: { color: '#26140c', width: 3.5 },
       }),
     });
     tag.scale.set(0.45);
@@ -336,10 +336,10 @@ export class HouseEngine {
     const bubbleText = new Text({
       text: '',
       style: new TextStyle({
-        fontFamily: '"Space Grotesk", sans-serif',
-        fontSize: 14,
+        fontFamily: '"Pixelify Sans", monospace',
+        fontSize: 15,
         fontWeight: '600',
-        fill: '#26140c',
+        fill: '#3b1e0e',
         wordWrap: true,
         wordWrapWidth: 160,
       }),
