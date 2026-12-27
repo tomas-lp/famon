@@ -74,7 +74,7 @@ export class FamonRealtimeClient {
     email: string,
     password: string,
     displayName: string,
-  ): Promise<{ user: User | null; needsConfirmation: boolean }> {
+  ): Promise<User | null> {
     const { data, error } = await this.client.auth.signUp({
       email,
       password,
@@ -83,10 +83,10 @@ export class FamonRealtimeClient {
       },
     });
     if (error) throw error;
-    return {
-      user: data.user ?? null,
-      needsConfirmation: !data.session,
-    };
+    if (data.session?.user) {
+      return data.session.user;
+    }
+    return await this.signInWithEmail(email, password);
   }
 
   async signInWithEmail(email: string, password: string): Promise<User | null> {
@@ -96,16 +96,6 @@ export class FamonRealtimeClient {
     });
     if (error) throw error;
     return data.user ?? null;
-  }
-
-  async signInWithDiscord(): Promise<void> {
-    const { error } = await this.client.auth.signInWithOAuth({
-      provider: 'discord',
-      options: {
-        redirectTo: window.location.origin,
-      },
-    });
-    if (error) throw error;
   }
 
   async signOut(): Promise<void> {
@@ -135,19 +125,31 @@ export class FamonRealtimeClient {
     const cleanName = metaName.slice(0, 24);
     const handle = `${emailPrefix.toLowerCase().replace(/[^a-z0-9_]/g, '')}_${user.id.slice(0, 4)}`;
 
-    const { data: created, error } = await this.client
+    const { error: upsertError } = await this.client
       .from('profiles')
-      .insert({
-        id: user.id,
-        display_name: cleanName,
-        handle,
-        avatar: fallbackAvatar,
-      })
+      .upsert(
+        {
+          id: user.id,
+          display_name: cleanName,
+          handle,
+          avatar: fallbackAvatar,
+        },
+        { onConflict: 'id', ignoreDuplicates: true },
+      );
+
+    if (upsertError) throw upsertError;
+
+    const { data: ensured, error: selectError } = await this.client
+      .from('profiles')
       .select('id, display_name, handle, avatar')
+      .eq('id', user.id)
       .single();
 
-    if (error) throw error;
-    return created as ProfileRecord;
+    if (selectError) throw selectError;
+    return {
+      ...(ensured as ProfileRecord),
+      avatar: normalizeAvatarConfig((ensured as ProfileRecord).avatar),
+    };
   }
 
   async updateProfile(userId: string, patch: { display_name?: string; avatar?: AvatarConfig }): Promise<void> {

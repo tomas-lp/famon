@@ -118,9 +118,16 @@ export default function App() {
     (updater.status === 'available' && Boolean(updater.availableVersion) && !updater.dismissed);
 
   const realtimeRef = useRef<FamonRealtimeClient | null>(null);
+  const profileRef = useRef(profile);
+  const attachInFlightRef = useRef<Promise<void> | null>(null);
+  const attachedUserIdRef = useRef<string | null>(null);
   const profileSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const selfManualRef = useRef(selfManual);
   const privacyPausedRef = useRef(settings.privacyPaused);
+
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
 
   useEffect(() => {
     selfManualRef.current = selfManual;
@@ -234,83 +241,112 @@ export default function App() {
   // Toggle Tauri login window geometry whenever authStatus changes
   useEffect(() => {
     if (authStatus === 'unauthenticated') {
-      void setLoginMode(true);
+      void setLoginMode(true).then((updated) => {
+        if (updated) setSettings(updated);
+      });
     } else if (authStatus === 'authenticated') {
-      void setLoginMode(false);
+      void setLoginMode(false).then((updated) => {
+        if (updated) setSettings(updated);
+      });
     }
   }, [authStatus]);
 
   const attachRoomSession = useCallback(
     async (rt: FamonRealtimeClient, localProf: SavedProfile) => {
-      try {
-        const user = await rt.getSessionUser();
-        if (!user) {
-          setAuthUserId(null);
-          setAuthEmail(null);
-          setActiveHouse(null);
-          setRealtimeConnected(false);
-          setAuthStatus('unauthenticated');
-          return;
-        }
+      if (attachInFlightRef.current) {
+        return attachInFlightRef.current;
+      }
 
-        setAuthUserId(user.id);
-        setAuthEmail(user.email ?? user.user_metadata?.full_name ?? 'Conectado');
-        setAuthStatus('authenticated');
+      const task = (async () => {
+        try {
+          const user = await rt.getSessionUser();
+          if (!user) {
+            attachedUserIdRef.current = null;
+            setAuthUserId(null);
+            setAuthEmail(null);
+            setActiveHouse(null);
+            setRealtimeConnected(false);
+            setAuthStatus('unauthenticated');
+            return;
+          }
 
-        const dbProfile = await rt.ensureProfile(user, localProf.name, localProf.avatar);
-        setProfile({
-          id: dbProfile.id,
-          name: dbProfile.display_name,
-          avatar: dbProfile.avatar,
-        });
+          if (attachedUserIdRef.current === user.id) {
+            setAuthStatus('authenticated');
+            return;
+          }
 
-        const house = await rt.joinMainHouse();
-        setActiveHouse(house);
+          setAuthUserId(user.id);
+          setAuthEmail(user.email ?? user.user_metadata?.full_name ?? 'Conectado');
+          setSettings((s) => (s.expanded ? { ...s, expanded: false } : s));
+          setWidgetHovered(false);
+          setWidgetIdleElapsed(false);
+          setAuthStatus('authenticated');
 
-        const history = await rt.loadMessages(house.id, 40);
-        setMessages(history);
-
-        rt.joinRoom(
-          {
-            id: user.id,
+          const dbProfile = await rt.ensureProfile(user, localProf.name, localProf.avatar);
+          setProfile({
+            id: dbProfile.id,
             name: dbProfile.display_name,
-            handle: `@${dbProfile.handle ?? dbProfile.display_name.toLowerCase()}`,
-            activity: selfActivity,
-            manualOverride: selfManual,
-            detail: selfDetail,
-            appName: selfAppName,
-            nowPlaying: selfNowPlaying,
-            since: selfSince,
             avatar: dbProfile.avatar,
-            targetPos: selfTargetPos,
-          },
-          {
-            onPresenceSync: (synced) => {
-              setRealtimeConnected(true);
-              setRemoteMembers(synced);
+          });
+
+          const house = await rt.joinMainHouse();
+          setActiveHouse(house);
+
+          const history = await rt.loadMessages(house.id, 40);
+          setMessages(history);
+
+          attachedUserIdRef.current = user.id;
+
+          rt.joinRoom(
+            {
+              id: user.id,
+              name: dbProfile.display_name,
+              handle: `@${dbProfile.handle ?? dbProfile.display_name.toLowerCase()}`,
+              activity: selfActivity,
+              manualOverride: selfManual,
+              detail: selfDetail,
+              appName: selfAppName,
+              nowPlaying: selfNowPlaying,
+              since: selfSince,
+              avatar: dbProfile.avatar,
+              targetPos: selfTargetPos,
             },
-            onChat: (msg) => {
-              setMessages((prev) => (prev.some((p) => p.id === msg.id) ? prev : [...prev.slice(-49), msg]));
-              if (msg.memberId === user.id) {
-                setSelfSpeech({ text: msg.text, expiresAt: Date.now() + 7000 });
-              } else {
-                setRemoteMembers((prev) =>
-                  prev.map((m) =>
-                    m.id === msg.memberId
-                      ? { ...m, speech: { text: msg.text, expiresAt: Date.now() + 7000 } }
-                      : m,
-                  ),
-                );
-              }
+            {
+              onPresenceSync: (synced) => {
+                setRealtimeConnected(true);
+                setRemoteMembers(synced);
+              },
+              onChat: (msg) => {
+                setMessages((prev) => (prev.some((p) => p.id === msg.id) ? prev : [...prev.slice(-49), msg]));
+                if (msg.memberId === user.id) {
+                  setSelfSpeech({ text: msg.text, expiresAt: Date.now() + 7000 });
+                } else {
+                  setRemoteMembers((prev) =>
+                    prev.map((m) =>
+                      m.id === msg.memberId
+                        ? { ...m, speech: { text: msg.text, expiresAt: Date.now() + 7000 } }
+                        : m,
+                    ),
+                  );
+                }
+              },
+              onPoke: () => {
+                // Reactions disabled for now
+              },
             },
-            onPoke: () => {
-              // Reactions disabled for now
-            },
-          },
-        );
-      } catch (err) {
-        setAuthError(err instanceof Error ? err.message : 'Error conectando a Supabase');
-        setAuthStatus('unauthenticated');
+          );
+        } catch (err) {
+          attachedUserIdRef.current = null;
+          setAuthError(err instanceof Error ? err.message : 'Error conectando a Supabase');
+          setAuthStatus('unauthenticated');
+        }
+      })();
+
+      attachInFlightRef.current = task;
+      try {
+        await task;
+      } finally {
+        attachInFlightRef.current = null;
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -331,19 +367,21 @@ export default function App() {
     realtimeRef.current = rt;
 
     const initTimer = setTimeout(() => {
-      void attachRoomSession(rt, profile);
+      void attachRoomSession(rt, profileRef.current);
     }, 0);
 
     const { data: authSub } = rt.supabase.auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_IN') {
-        void attachRoomSession(rt, profile);
+        void attachRoomSession(rt, profileRef.current);
       } else if (event === 'SIGNED_OUT') {
+        attachedUserIdRef.current = null;
         setAuthUserId(null);
         setAuthEmail(null);
         setActiveHouse(null);
         setRealtimeConnected(false);
         setRemoteMembers([]);
         setMessages([]);
+        setSettings((s) => (s.expanded ? { ...s, expanded: false } : s));
         setAuthStatus('unauthenticated');
       }
     });
@@ -460,18 +498,16 @@ export default function App() {
     try {
       if (mode === 'signup') {
         const cleanName = displayName || email.split('@')[0] || 'Amigo';
-        setProfile((p) => ({ ...p, name: cleanName }));
-        const res = await realtimeRef.current.signUpWithEmail(email, password, cleanName);
-        if (res.needsConfirmation) {
-          setAuthInfo('Cuenta creada. Revisá tu email para confirmar y luego iniciá sesión.');
-          return;
-        }
+        const nextProfile = { ...profileRef.current, name: cleanName };
+        profileRef.current = nextProfile;
+        setProfile(nextProfile);
+        await realtimeRef.current.signUpWithEmail(email, password, cleanName);
       } else {
         await realtimeRef.current.signInWithEmail(email, password);
       }
       await attachRoomSession(realtimeRef.current, {
-        ...profile,
-        name: displayName || profile.name,
+        ...profileRef.current,
+        name: displayName || profileRef.current.name,
       });
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'No se pudo iniciar sesión');
@@ -513,20 +549,12 @@ export default function App() {
     return (
       <LoginScreen
         onEmailAuth={handleEmailAuth}
-        onDiscordLogin={() => {
-          setAuthError(null);
-          void realtimeRef.current?.signInWithDiscord().catch((err) => {
-            setAuthError(err instanceof Error ? err.message : 'Error con Discord OAuth');
-          });
-        }}
         authError={authError}
         authInfo={authInfo}
         updater={updater}
       />
     );
   }
-
-  const onlineCount = members.filter((m) => m.online).length;
 
   // ── COMPACT BORDERLESS FLOATING WIDGET ──
   if (!settings.expanded) {
@@ -558,19 +586,6 @@ export default function App() {
           onTileClick={() => {}}
           onExpandWidget={() => void handleToggleExpand(true)}
         />
-        <div
-          onClick={() => void handleToggleExpand(true)}
-          className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 sdv-pill flex items-center gap-1.5 cursor-pointer hover:bg-[#fff4d8]"
-          title="Click para abrir famon"
-        >
-          <span
-            className={`w-2 h-2 border border-[#3b1e0e] ${
-              realtimeConnected ? 'bg-[#5b9e38]' : 'bg-[#d97706]'
-            }`}
-          />
-          <span className="font-pixel text-[9px] text-[#3b1e0e] tracking-wider">FAMON</span>
-          <span className="font-pixel text-[9px] text-[#7a441e]">{onlineCount}</span>
-        </div>
       </div>
     );
   }

@@ -87,13 +87,13 @@ impl Default for SharedState {
 type AppState = Arc<Mutex<SharedState>>;
 
 /// Check if point (x, y) in logical window coordinates is inside the
-/// top-down 3/4 rectangular room silhouette (with small margin for border & pill).
+/// top-down 3/4 rectangular room silhouette (with small margin for border).
 fn point_in_house(x: f64, y: f64, hb: HouseHitbox) -> bool {
     let margin = 10.0;
     x >= hb.x - margin
         && x <= hb.x + hb.width + margin
         && y >= hb.y - margin
-        && y <= hb.y + hb.height + margin + 22.0
+        && y <= hb.y + hb.height + margin
 }
 
 fn refresh_cached_geom(window: &WebviewWindow, state: &AppState) {
@@ -277,8 +277,8 @@ fn set_login_mode(app: AppHandle, state: tauri::State<'_, AppState>, login_mode:
     let (settings, is_login) = {
         let mut s = state.lock().unwrap();
         s.login_mode = login_mode;
+        s.expanded = false;
         if login_mode {
-            s.expanded = false;
             s.is_ignoring_cursor = false;
         }
         (
@@ -295,6 +295,7 @@ fn set_login_mode(app: AppHandle, state: tauri::State<'_, AppState>, login_mode:
     if let Some(window) = app.get_webview_window("main") {
         apply_window_mode(&window, state.inner(), settings.expanded, is_login, settings.always_on_top);
     }
+    let _ = app.emit("famon://settings-changed", &settings);
     settings
 }
 

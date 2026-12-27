@@ -101,6 +101,47 @@ function RawIcon({
 export function PxHome({ className }: IconProps) {
   return <RawIcon html={ICONS.home} className={className} />;
 }
+export function PxStar({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <span
+      className={`inline-flex items-center justify-center shrink-0 ${className}`}
+      aria-hidden="true"
+    >
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 24 24"
+        style={{ width: '100%', height: '100%', display: 'block', shapeRendering: 'crispEdges' }}
+      >
+        <g fill="#facc15">
+          <rect x="11" y="3" width="2" height="4" />
+          <rect x="9" y="7" width="6" height="2" />
+          <rect x="3" y="9" width="18" height="2" />
+          <rect x="5" y="11" width="14" height="2" />
+          <rect x="7" y="13" width="10" height="3" />
+          <rect x="5" y="16" width="5" height="2" />
+          <rect x="14" y="16" width="5" height="2" />
+          <rect x="5" y="18" width="3" height="2" />
+          <rect x="16" y="18" width="3" height="2" />
+        </g>
+        <g fill="#fef9c3">
+          <rect x="11" y="5" width="2" height="2" />
+          <rect x="5" y="9" width="6" height="2" />
+          <rect x="7" y="11" width="2" height="2" />
+        </g>
+        <g fill="#eab308">
+          <rect x="15" y="11" width="4" height="2" />
+          <rect x="14" y="13" width="3" height="3" />
+          <rect x="16" y="16" width="3" height="4" />
+          <rect x="5" y="18" width="3" height="2" />
+        </g>
+        <path
+          fill="#5c3116"
+          d="M5 20H8V22H3V16H5V20ZM21 22H16V20H19V16H21V22ZM10 20H8V18H10V20ZM16 20H14V18H16V20ZM14 18H10V16H14V18ZM7 16H5V13H7V16ZM19 16H17V13H19V16ZM5 13H3V11H5V13ZM21 13H19V11H21V13ZM9 9H3V11H1V7H9V9ZM23 11H21V9H15V7H23V11ZM11 7H9V3H11V7ZM15 7H13V3H15V7ZM13 3H11V1H13V3Z"
+        />
+      </svg>
+    </span>
+  );
+}
 export function PxUsers({ className }: IconProps) {
   return <RawIcon html={ICONS.users} className={className} />;
 }

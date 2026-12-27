@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { AppUpdaterState } from '../hooks/useAppUpdater';
 import { startWindowDrag } from '../lib/tauriBridge';
-import { PxHome, PxLogin } from './PixelIcons';
+import { PxLogin, PxStar } from './PixelIcons';
 import { UpdateBanner } from './UpdateBanner';
 
 interface LoginScreenProps {
@@ -11,7 +11,6 @@ interface LoginScreenProps {
     password: string,
     displayName?: string,
   ) => Promise<void>;
-  onDiscordLogin: () => void;
   authError: string | null;
   authInfo: string | null;
   updater: AppUpdaterState;
@@ -19,7 +18,6 @@ interface LoginScreenProps {
 
 export function LoginScreen({
   onEmailAuth,
-  onDiscordLogin,
   authError,
   authInfo,
   updater,
@@ -56,14 +54,11 @@ export function LoginScreen({
           className="sdv-header px-5 py-4 text-center cursor-move shrink-0"
         >
           <div className="inline-flex items-center justify-center w-11 h-11 sdv-card mb-2">
-            <PxHome className="w-7 h-7" />
+            <PxStar className="w-7 h-7" />
           </div>
           <h1 className="font-pixel text-lg text-[#fff8e6] tracking-widest [text-shadow:2px_2px_0_#3b1e0e]">
             FAMON
           </h1>
-          <p className="mt-0.5 text-xs text-[#ffebc2]">
-            Iniciá sesión una vez para entrar a la sala.
-          </p>
         </div>
 
         <UpdateBanner updater={updater} variant="bar" />
@@ -164,20 +159,6 @@ export function LoginScreen({
                   : 'ENTRAR A FAMON'}
             </button>
           </form>
-
-          <div className="my-3 flex items-center gap-2">
-            <div className="h-[2px] flex-1 bg-[#c99b59]" />
-            <span className="font-pixel text-[9px] text-[#855226]">O</span>
-            <div className="h-[2px] flex-1 bg-[#c99b59]" />
-          </div>
-
-          <button
-            type="button"
-            onClick={onDiscordLogin}
-            className="w-full py-2 sdv-btn font-pixel text-[10px] flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <PxLogin className="w-4 h-4" /> CONTINUAR CON DISCORD
-          </button>
         </div>
       </div>
     </div>
