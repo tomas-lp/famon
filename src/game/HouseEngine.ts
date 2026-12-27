@@ -16,6 +16,7 @@ import {
   buildAvatarSprite,
   buildFurniture,
   buildRoomShell,
+  clearAvatarTextureCache,
   type FurnitureVisual,
 } from './pixelSprites';
 import {
@@ -504,6 +505,7 @@ export class HouseEngine {
     this.destroyed = true;
     for (const p of this.particles) p.node.destroy();
     this.particles = [];
+    clearAvatarTextureCache();
     try {
       this.app.destroy(true, { children: true });
     } catch {

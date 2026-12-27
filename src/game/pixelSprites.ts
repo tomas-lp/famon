@@ -198,22 +198,24 @@ export function buildFurniture(_item: FurnitureItem): FurnitureVisual {
 // Cache generated 16-bit chibi character textures for zero-cost 30fps animation
 const avatarTextureCache = new Map<string, Texture>();
 
+export function clearAvatarTextureCache(): void {
+  for (const tex of avatarTextureCache.values()) {
+    tex.destroy(true);
+  }
+  avatarTextureCache.clear();
+}
+
 /**
- * Generates an authentic 16-bit chibi pixel-art character (18x24 native pixels)
- * matching the uploaded 16-bit RPG reference:
- * chunky head, crisp 1px dark silhouette outline, 3-tone hair/outfit shading,
- * expressive eyes, 4-direction facing, and walk-cycle leg/arm animation.
+ * Renders an authentic 16-bit chibi pixel-art character (18x24 native pixels)
+ * onto an HTMLCanvasElement (with crisp 1px dark silhouette outline).
+ * Can be used directly in 2D UI previews without spinning up a second WebGL context.
  */
-function getAvatarTexture(
+export function renderAvatarCanvas(
   avatar: AvatarConfig,
   direction: Direction,
-  pose: SeatPose,
+  _pose: SeatPose,
   walkFrame: 0 | 1 | 2,
-): Texture {
-  const cacheKey = `${avatar.skin}|${avatar.hairColor}|${avatar.hairStyle}|${avatar.shirt}|${avatar.pants}|${avatar.shoes}|${avatar.accessory}|${direction}|${pose}|${walkFrame}`;
-  const cached = avatarTextureCache.get(cacheKey);
-  if (cached) return cached;
-
+): HTMLCanvasElement {
   const W = 18;
   const H = 24;
   // Draw onto an un-outlined buffer first, then stamp a crisp 1px dark outline around non-transparent pixels!
@@ -468,7 +470,20 @@ function getAvatarTexture(
     }
   }
   octx.drawImage(buf, 0, 0);
+  return out;
+}
 
+function getAvatarTexture(
+  avatar: AvatarConfig,
+  direction: Direction,
+  pose: SeatPose,
+  walkFrame: 0 | 1 | 2,
+): Texture {
+  const cacheKey = `${avatar.skin}|${avatar.hairColor}|${avatar.hairStyle}|${avatar.shirt}|${avatar.pants}|${avatar.shoes}|${avatar.accessory}|${direction}|${pose}|${walkFrame}`;
+  const cached = avatarTextureCache.get(cacheKey);
+  if (cached) return cached;
+
+  const out = renderAvatarCanvas(avatar, direction, pose, walkFrame);
   const tex = makePixelTexture(out);
   avatarTextureCache.set(cacheKey, tex);
   return tex;

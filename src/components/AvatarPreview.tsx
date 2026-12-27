@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Application, Container } from 'pixi.js';
-import { buildAvatarSprite } from '../game/pixelSprites';
+import { renderAvatarCanvas } from '../game/pixelSprites';
 import type { AvatarConfig, Direction } from '../types/famon';
 
 interface AvatarPreviewProps {
@@ -8,64 +7,45 @@ interface AvatarPreviewProps {
   direction?: Direction;
 }
 
+/**
+ * Pure 2D canvas preview (no second WebGL/Pixi context) so opening/closing the
+ * Avatar tab never interferes with the main room's GPU textures or WebGL context.
+ */
 export function AvatarPreview({ avatar, direction = 'down' }: AvatarPreviewProps) {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const appRef = useRef<Application | null>(null);
-  const stageRef = useRef<Container | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const app = new Application();
-    let mounted = true;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
-    void app
-      .init({
-        width: 120,
-        height: 112,
-        backgroundAlpha: 0,
-        antialias: false,
-        roundPixels: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
-        autoDensity: true,
-      })
-      .then(() => {
-        if (!mounted) {
-          app.destroy(true);
-          return;
-        }
-        const canvas = app.canvas as HTMLCanvasElement;
-        canvas.style.imageRendering = 'pixelated';
-        el.innerHTML = '';
-        el.appendChild(canvas);
-        const container = new Container();
-        container.position.set(60, 96);
-        container.scale.set(3.5);
-        app.stage.addChild(container);
-        appRef.current = app;
-        stageRef.current = container;
-        container.addChild(buildAvatarSprite(avatar, direction, 'stand', 0, false));
-      });
+    const sprite = renderAvatarCanvas(avatar, direction, 'stand', 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = false;
 
-    return () => {
-      mounted = false;
-      appRef.current?.destroy(true, { children: true });
-      appRef.current = null;
-      stageRef.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    // Soft pixel ground shadow
+    ctx.fillStyle = 'rgba(59, 30, 14, 0.25)';
+    ctx.fillRect(36, 94, 48, 8);
 
-  useEffect(() => {
-    const container = stageRef.current;
-    if (!container) return;
-    container.removeChildren().forEach((c) => c.destroy({ children: true }));
-    container.addChild(buildAvatarSprite(avatar, direction, 'stand', 0, false));
+    // Draw 18x24 sprite at exact 4x integer scale (72x96) centered
+    const scale = 4;
+    const dw = sprite.width * scale;
+    const dh = sprite.height * scale;
+    const dx = Math.floor((canvas.width - dw) / 2);
+    const dy = Math.floor((canvas.height - dh) / 2) - 2;
+    ctx.drawImage(sprite, dx, dy, dw, dh);
   }, [avatar, direction]);
 
   return (
     <div className="w-[120px] h-[112px] sdv-card flex items-center justify-center shrink-0">
-      <div ref={ref} className="w-[120px] h-[112px]" />
+      <canvas
+        ref={canvasRef}
+        width={120}
+        height={112}
+        className="w-[120px] h-[112px]"
+        style={{ imageRendering: 'pixelated' }}
+      />
     </div>
   );
 }
