@@ -156,9 +156,17 @@ export function ExpandedPanel({
                   </span>
                 </div>
                 <p className="mt-2 text-xs text-[#3b1e0e] flex items-center gap-1.5">
-                  {selected.nowPlaying ? <PxMusic className="w-3.5 h-3.5 text-[#2c7a2c] shrink-0" /> : null}
+                  {selected.activity === 'music' && selected.nowPlaying ? (
+                    <PxMusic className="w-3.5 h-3.5 text-[#2c7a2c] shrink-0" />
+                  ) : null}
                   <span className="truncate">{selected.detail}</span>
                 </p>
+                {selected.activity !== 'music' && selected.nowPlaying && (
+                  <p className="mt-1 text-[11px] text-[#2c7a2c] flex items-center gap-1.5">
+                    <PxMusic className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{selected.nowPlaying}</span>
+                  </p>
+                )}
                 <div className="mt-2.5 flex items-center justify-between">
                   <span className="text-[11px] text-[#7a4b25]">
                     Hace {formatElapsed(selected.since)}
@@ -313,7 +321,7 @@ export function ExpandedPanel({
               <ToggleRow
                 icon={settings.privacyPaused ? PxShieldOff : PxShield}
                 label="Pausar detección auto"
-                desc={settings.privacyPaused ? 'Detección pausada' : 'Detectando app y música'}
+                desc={settings.privacyPaused ? 'Detección pausada' : 'Solo código, juegos, música y reuniones'}
                 active={settings.privacyPaused}
                 onClick={onTogglePrivacy}
               />

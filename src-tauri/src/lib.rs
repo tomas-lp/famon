@@ -1,6 +1,6 @@
 mod activity;
 
-use activity::{detect_system_activity, SystemActivity};
+use activity::{ActivityTracker, SystemActivity};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -172,13 +172,19 @@ fn spawn_activity_poller(app: AppHandle, state: AppState) {
     thread::spawn(move || {
         // Brief delay on boot so window renders smoothly first
         thread::sleep(Duration::from_secs(2));
+        let mut tracker = ActivityTracker::new();
         loop {
             let paused = state.lock().unwrap().privacy_paused;
-            if !paused {
-                let detected = detect_system_activity();
+            if paused {
+                tracker.reset();
+            } else {
+                let detected = tracker.poll();
                 let changed = {
                     let mut s = state.lock().unwrap();
-                    let is_diff = s.cached_activity.as_ref() != Some(&detected);
+                    let is_diff = s
+                        .cached_activity
+                        .as_ref()
+                        .is_none_or(|prev| !prev.same_display_state(&detected));
                     if is_diff {
                         s.cached_activity = Some(detected.clone());
                     }

@@ -95,7 +95,7 @@ export default function App() {
   const [selfActivity, setSelfActivity] = useState<ActivityCategory>('chill');
   const [selfManual, setSelfManual] = useState(false);
   const [selfDetail, setSelfDetail] = useState('En sala');
-  const [selfAppName, setSelfAppName] = useState('famon');
+  const [selfAppName, setSelfAppName] = useState('');
   const [selfNowPlaying, setSelfNowPlaying] = useState<string | null>(null);
   const [selfSince, setSelfSince] = useState(() => Date.now());
   const [selfTargetPos, setSelfTargetPos] = useState<GridPos | undefined>(undefined);
@@ -462,8 +462,12 @@ export default function App() {
   };
 
   const handleResetAutoActivity = () => {
+    selfManualRef.current = false;
     setSelfManual(false);
     setStatusMenuOpen(false);
+    void getSystemActivity().then((act) => {
+      if (act) applyDetectedActivity(act);
+    });
   };
 
   const handleSendChat = (text: string) => {
