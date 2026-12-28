@@ -25,7 +25,7 @@ pnpm dev
 # Build de producción (React + TypeScript)
 pnpm build
 
-# Generar instalador nativo (.dmg / .msi)
+# Generar instalador nativo (.dmg / .exe)
 pnpm tauri build
 ```
 
@@ -38,4 +38,4 @@ pnpm tauri build
 
 ## Releases automáticos (macOS y Windows)
 
-El workflow `.github/workflows/release.yml` compila los instaladores `.dmg` (Apple Silicon + Intel) y `.msi`/`.exe` (Windows) en GitHub Actions al pushear un tag `v*`.
+El workflow `.github/workflows/release.yml` compila los instaladores `.dmg` (Apple Silicon) y `.exe` (Windows) en GitHub Actions al pushear un tag `v*`.
