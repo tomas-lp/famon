@@ -1,9 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ColorblindFilterDefs } from './components/ColorblindFilterDefs';
 import { IsometricCanvas } from './components/IsometricCanvas';
 import { ExpandedPanel } from './components/ExpandedPanel';
 import { LoginScreen } from './components/LoginScreen';
 import { UpdateBanner } from './components/UpdateBanner';
 import { useAppUpdater } from './hooks/useAppUpdater';
+import {
+  getColorblindFilterCss,
+  loadColorblindMode,
+  saveColorblindMode,
+  type ColorblindMode,
+} from './lib/colorAccessibility';
 import {
   PxActivityIcon,
   PxChevronDown,
@@ -90,6 +97,7 @@ export default function App() {
     clickThroughEnabled: true,
   });
   const [autostart, setAutostart] = useState(false);
+  const [colorblindMode, setColorblindMode] = useState<ColorblindMode>(() => loadColorblindMode());
 
   const [authStatus, setAuthStatus] = useState<'loading' | 'unauthenticated' | 'authenticated'>('loading');
   const [authUserId, setAuthUserId] = useState<string | null>(null);
@@ -230,6 +238,23 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
   }, [profile]);
+
+  useEffect(() => {
+    saveColorblindMode(colorblindMode);
+  }, [colorblindMode]);
+
+  const colorblindFilter = getColorblindFilterCss(colorblindMode);
+  const wrapWithColorFilter = (content: ReactNode) => (
+    <>
+      <ColorblindFilterDefs />
+      <div
+        className="w-full h-full bg-transparent"
+        style={colorblindFilter ? { filter: colorblindFilter } : undefined}
+      >
+        {content}
+      </div>
+    </>
+  );
 
   const applyDetectedActivity = useCallback((act: SystemActivity) => {
     if (privacyPausedRef.current || selfManualRef.current) return;
@@ -586,7 +611,7 @@ export default function App() {
   // ── LOADING SESSION ──
   if (authStatus === 'loading') {
     const isUpdating = updater.status === 'downloading' || updater.status === 'installing';
-    return (
+    return wrapWithColorFilter(
       <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-transparent">
         <div className="px-4 py-2 sdv-pill flex items-center gap-2">
           <span className="w-2 h-2 bg-[#5b9e38] border border-[#264215]" />
@@ -609,7 +634,7 @@ export default function App() {
             </div>
           </div>
         )}
-      </div>
+      </div>,
     );
   }
 
@@ -623,16 +648,19 @@ export default function App() {
         updater={updater}
       />
     );
-    if (!webStageLayout) return loginView;
-    return (
-      <div className="famon-web-viewport">
-        <div
-          style={{ width: webStageLayout.width, height: webStageLayout.height }}
-          className="shrink-0"
-        >
-          {loginView}
+    return wrapWithColorFilter(
+      webStageLayout ? (
+        <div className="famon-web-viewport">
+          <div
+            style={{ width: webStageLayout.width, height: webStageLayout.height }}
+            className="shrink-0"
+          >
+            {loginView}
+          </div>
         </div>
-      </div>
+      ) : (
+        loginView
+      ),
     );
   }
 
@@ -668,16 +696,19 @@ export default function App() {
         />
       </div>
     );
-    if (!webStageLayout) return compactView;
-    return (
-      <div className="famon-web-viewport">
-        <div
-          style={{ width: webStageLayout.width, height: webStageLayout.height }}
-          className="shrink-0"
-        >
-          {compactView}
+    return wrapWithColorFilter(
+      webStageLayout ? (
+        <div className="famon-web-viewport">
+          <div
+            style={{ width: webStageLayout.width, height: webStageLayout.height }}
+            className="shrink-0"
+          >
+            {compactView}
+          </div>
         </div>
-      </div>
+      ) : (
+        compactView
+      ),
     );
   }
 
@@ -852,22 +883,26 @@ export default function App() {
             authEmail={authEmail}
             realtimeConnected={realtimeConnected}
             updater={updater}
+            colorblindMode={colorblindMode}
+            onChangeColorblindMode={setColorblindMode}
           />
         </div>
       </div>
     </div>
   );
 
-  if (!webStageLayout) return expandedView;
-
-  return (
-    <div className="famon-web-viewport">
-      <div
-        style={{ width: webStageLayout.width, height: webStageLayout.height }}
-        className="shrink-0"
-      >
-        {expandedView}
+  return wrapWithColorFilter(
+    webStageLayout ? (
+      <div className="famon-web-viewport">
+        <div
+          style={{ width: webStageLayout.width, height: webStageLayout.height }}
+          className="shrink-0"
+        >
+          {expandedView}
+        </div>
       </div>
-    </div>
+    ) : (
+      expandedView
+    ),
   );
 }

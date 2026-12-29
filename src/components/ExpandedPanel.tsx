@@ -1,5 +1,10 @@
 import { useState } from 'react';
 import type { AppUpdaterState } from '../hooks/useAppUpdater';
+import {
+  COLORBLIND_MODES,
+  REFERENCE_COLOR_SWATCHES,
+  type ColorblindMode,
+} from '../lib/colorAccessibility';
 import { isTauri } from '../lib/tauriBridge';
 import {
   ACTIVITY_META,
@@ -50,6 +55,8 @@ interface ExpandedPanelProps {
   authEmail: string | null;
   realtimeConnected: boolean;
   updater: AppUpdaterState;
+  colorblindMode: ColorblindMode;
+  onChangeColorblindMode: (mode: ColorblindMode) => void;
 }
 
 function formatElapsed(sinceMs: number): string {
@@ -80,6 +87,8 @@ export function ExpandedPanel({
   authEmail,
   realtimeConnected,
   updater,
+  colorblindMode,
+  onChangeColorblindMode,
 }: ExpandedPanelProps) {
   const [tab, setTab] = useState<TabId>('members');
   const [chatInput, setChatInput] = useState('');
@@ -333,6 +342,80 @@ export function ExpandedPanel({
                 active={autostart}
                 onClick={onToggleAutostart}
               />
+            </div>
+
+            <div className="border-t-2 border-[#b87e3c] pt-3 space-y-2">
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <p className="font-pixel text-[9px] text-[#6e3f1d]">ACCESIBILIDAD</p>
+                <span className="text-[10px] font-bold text-[#7a4b25]">Daltonización</span>
+              </div>
+
+              <div className="space-y-1.5" role="radiogroup" aria-label="Corrección de color para daltonismo">
+                {COLORBLIND_MODES.map((opt) => {
+                  const active = colorblindMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => onChangeColorblindMode(opt.id)}
+                      className={`w-full p-2 flex items-start gap-2.5 text-left cursor-pointer ${
+                        active ? 'sdv-card-active' : 'sdv-card hover:bg-[#fff9e8]'
+                      }`}
+                    >
+                      <span
+                        className={`mt-0.5 w-5 h-5 border-2 border-[#3b1e0e] rounded-[2px] flex items-center justify-center shrink-0 ${
+                          active ? 'bg-[#5b9e38] text-[#fffbeb]' : 'bg-[#e3c185] text-transparent'
+                        }`}
+                      >
+                        <PxCheck className="w-3.5 h-3.5" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-xs font-bold text-[#3b1e0e] leading-tight">
+                            {opt.label}
+                          </span>
+                          <span className="font-pixel text-[7px] px-1.5 py-0.5 bg-[#eed19b] border border-[#7a441e] rounded-[2px] text-[#5c3116] shrink-0">
+                            {opt.shortTag}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-[#6e3f1d] leading-snug">
+                          {opt.description}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="p-2 sdv-card space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-pixel text-[8px] text-[#6e3f1d]">
+                    MUESTRA DE REFERENCIA
+                  </span>
+                  <span className="text-[10px] font-semibold text-[#7a4b25]">
+                    Vista en vivo
+                  </span>
+                </div>
+                <div className="grid grid-cols-6 gap-1">
+                  {REFERENCE_COLOR_SWATCHES.map((swatch) => (
+                    <div
+                      key={swatch.name}
+                      className="flex flex-col items-center gap-0.5"
+                      title={swatch.name}
+                    >
+                      <span
+                        className="w-full h-5 rounded-[2px] border-2 border-[#3b1e0e] block"
+                        style={{ backgroundColor: swatch.hex }}
+                      />
+                      <span className="text-[9px] font-bold text-[#5c3116] leading-tight truncate max-w-full">
+                        {swatch.name}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div className="border-t-2 border-[#b87e3c] pt-3 space-y-2">
