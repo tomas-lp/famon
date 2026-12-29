@@ -31,7 +31,7 @@ export function UpdateBanner({ updater, variant }: UpdateBannerProps) {
         onPointerDown={(e) => e.stopPropagation()}
         onPointerUp={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
-        className="absolute top-5 left-1/2 -translate-x-1/2 z-30 w-[308px] max-w-[calc(100%-36px)] sdv-card-active px-2.5 py-2 shadow-md"
+        className="absolute top-4 left-1/2 -translate-x-1/2 z-30 w-[min(19.25rem,calc(100%-2rem))] sdv-card-active px-2.5 py-2 shadow-md"
       >
         {isBusy ? (
           <div className="space-y-1.5">
@@ -97,7 +97,7 @@ export function UpdateBanner({ updater, variant }: UpdateBannerProps) {
   return (
     <div
       data-no-drag
-      className="px-4 py-2 bg-[#ffe8a3] border-b-[3px] border-[#3b1e0e] flex items-center justify-between gap-3 shrink-0"
+      className="px-3 py-1.5 bg-[#ffe8a3] border-b-[3px] border-[#3b1e0e] flex items-center justify-between gap-2.5 shrink-0"
     >
       <div className="min-w-0 flex items-center gap-2.5 flex-1">
         <div className="w-7 h-7 bg-[#5b9e38] text-[#fffbeb] border-2 border-[#264215] rounded-[2px] flex items-center justify-center shrink-0">

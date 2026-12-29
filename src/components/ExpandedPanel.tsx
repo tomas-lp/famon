@@ -97,7 +97,7 @@ export function ExpandedPanel({
   const onlineCount = members.filter((m) => m.online).length;
 
   return (
-    <aside className="w-[348px] h-full flex flex-col border-l-[3px] border-[#3b1e0e] bg-[#f3ddb0] shrink-0">
+    <aside className="w-[clamp(16.5rem,36%,21.75rem)] h-full flex flex-col border-l-[3px] border-[#3b1e0e] bg-[#f3ddb0] shrink-0">
       {/* Wooden pixel tabs */}
       <nav className="grid grid-cols-4 gap-1.5 p-2 bg-[#dfbc7e] border-b-[3px] border-[#3b1e0e]">
         {(
