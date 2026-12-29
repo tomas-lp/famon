@@ -260,6 +260,81 @@ function slotPriorityFor(slot: SeatSlot, activity: ActivityCategory): number {
   return slot.priorityByActivity?.[activity] ?? slot.priority;
 }
 
+const DOORWAY_TILES = new Set([
+  '10,2',
+  '10,3',
+  '4,6',
+  '5,6',
+  '13,6',
+  '14,6',
+  '9,8',
+  '9,9',
+]);
+
+function inferZoneForTile(x: number, y: number): SeatSlot['zone'] {
+  if (y <= 5) return x <= 9 ? 'pc' : 'bedroom';
+  return x <= 8 ? 'dining' : 'lounge';
+}
+
+function buildOverflowStandSlots(): SeatSlot[] {
+  const blocked = buildBlockedSet();
+  const seatTiles = new Set(SEAT_SLOTS.map((s) => `${s.pos.x},${s.pos.y}`));
+  const primaryFloor: GridPos[] = [];
+  const doorwayFloor: GridPos[] = [];
+
+  for (let y = 0; y < GRID_ROWS; y++) {
+    for (let x = 0; x < GRID_COLS; x++) {
+      const k = `${x},${y}`;
+      if (blocked.has(k) || seatTiles.has(k)) continue;
+      if (DOORWAY_TILES.has(k)) {
+        doorwayFloor.push({ x, y });
+      } else {
+        primaryFloor.push({ x, y });
+      }
+    }
+  }
+
+  const zoneOrder: Record<SeatSlot['zone'], number> = {
+    lounge: 0,
+    pc: 1,
+    dining: 2,
+    bedroom: 3,
+  };
+  primaryFloor.sort((a, b) => {
+    const za = zoneOrder[inferZoneForTile(a.x, a.y)];
+    const zb = zoneOrder[inferZoneForTile(b.x, b.y)];
+    if (za !== zb) return za - zb;
+    if (a.y !== b.y) return a.y - b.y;
+    return a.x - b.x;
+  });
+
+  return [...primaryFloor, ...doorwayFloor].map((pos, idx) => ({
+    id: `stand_${idx + 1}`,
+    zone: inferZoneForTile(pos.x, pos.y),
+    pos,
+    facing: 'down',
+    pose: 'stand',
+    primary: [],
+    priority: 100 + idx,
+  }));
+}
+
+export const OVERFLOW_STAND_SLOTS: SeatSlot[] = buildOverflowStandSlots();
+
+const NON_AFK_OVERFLOW_ZONE_ORDER: Record<SeatSlot['zone'], number> = {
+  lounge: 0,
+  dining: 1,
+  pc: 2,
+  bedroom: 3,
+};
+
+const AFK_OVERFLOW_ZONE_ORDER: Record<SeatSlot['zone'], number> = {
+  bedroom: 0,
+  lounge: 1,
+  dining: 2,
+  pc: 3,
+};
+
 /**
  * Assigns each online member to a seat matching their activity:
  * - 'music' is a secondary activity: keeps the member's current seat without moving them
@@ -269,6 +344,9 @@ function slotPriorityFor(slot: SeatSlot, activity: ActivityCategory): number {
  * - 'gaming', 'coding', 'meeting', 'studying' go to the PC room.
  * - 'eating' goes to the big dining table.
  * - 'chill' goes to the living room puffs.
+ * - When all primary seats (or all 30 seats) are full, overflow members receive distinct
+ *   secondary seats (never forcing non-AFK users into beds) or walkable standing floor spots
+ *   so nobody ever stacks invisibly on top of another avatar.
  */
 export function assignSeats(
   members: HouseMember[],
@@ -276,7 +354,13 @@ export function assignSeats(
 ): Map<string, SeatSlot> {
   const assignments = new Map<string, SeatSlot>();
   const used = new Set<string>();
-  const online = members.filter((m) => m.online);
+
+  // Deduplicate online members by id defensively
+  const onlineById = new Map<string, HouseMember>();
+  for (const m of members) {
+    if (m.online) onlineById.set(m.id, m);
+  }
+  const online = Array.from(onlineById.values());
 
   // Order members deterministically; for 'afk', earliest `since` gets first pick of beds
   const sorted = [...online].sort((a, b) => {
@@ -287,7 +371,7 @@ export function assignSeats(
   });
 
   // Pass 1: keep valid existing seat
-  // - If activity === 'music', keep ANY existing seat (music never moves you!)
+  // - If activity === 'music', keep ANY existing real seat (music never moves you!)
   // - Otherwise keep existing seat if it matches the activity's highest-available zone
   for (const m of sorted) {
     const prevSeatId = currentSeats?.get(m.id) ?? m.seatId;
@@ -326,7 +410,30 @@ export function assignSeats(
       (s) => !used.has(s.id) && s.primary.includes(effectiveActivity),
     ).sort((a, b) => slotPriorityFor(a, effectiveActivity) - slotPriorityFor(b, effectiveActivity));
 
-    const chosen = preferred[0] ?? SEAT_SLOTS.find((s) => !used.has(s.id));
+    let chosen: SeatSlot | undefined = preferred[0];
+
+    if (!chosen) {
+      const zoneOrder =
+        m.activity === 'afk' ? AFK_OVERFLOW_ZONE_ORDER : NON_AFK_OVERFLOW_ZONE_ORDER;
+      const secondarySeats = SEAT_SLOTS.filter(
+        (s) => !used.has(s.id) && (m.activity === 'afk' || s.zone !== 'bedroom'),
+      ).sort((a, b) => {
+        const zDiff = zoneOrder[a.zone] - zoneOrder[b.zone];
+        if (zDiff !== 0) return zDiff;
+        return a.priority - b.priority;
+      });
+      chosen = secondarySeats[0];
+    }
+
+    if (!chosen) {
+      // Keep existing overflow stand spot if still free so standing avatars don't jitter across syncs
+      const prevSeatId = currentSeats?.get(m.id) ?? m.seatId;
+      const prevStand = prevSeatId
+        ? OVERFLOW_STAND_SLOTS.find((s) => s.id === prevSeatId && !used.has(s.id))
+        : undefined;
+      chosen = prevStand ?? OVERFLOW_STAND_SLOTS.find((s) => !used.has(s.id));
+    }
+
     if (chosen) {
       assignments.set(m.id, chosen);
       used.add(chosen.id);

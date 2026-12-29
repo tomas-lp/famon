@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { HouseEngine } from '../game/HouseEngine';
 import { setHouseHitbox, startWindowDrag } from '../lib/tauriBridge';
 import type { GridPos, HouseMember } from '../types/famon';
@@ -24,19 +24,24 @@ export function IsometricCanvas({
   const engineRef = useRef<HouseEngine | null>(null);
   const pointerDownRef = useRef<{ x: number; y: number; dragged: boolean } | null>(null);
   const expandedRef = useRef(expanded);
+  const membersRef = useRef(members);
+  const selectedMemberIdRef = useRef(selectedMemberId);
   const onSelectRef = useRef(onSelectMember);
   const onTileRef = useRef(onTileClick);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     expandedRef.current = expanded;
+    membersRef.current = members;
+    selectedMemberIdRef.current = selectedMemberId;
     onSelectRef.current = onSelectMember;
     onTileRef.current = onTileClick;
-  }, [expanded, onSelectMember, onTileClick]);
+  }, [expanded, members, selectedMemberId, onSelectMember, onTileClick]);
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
+    let cancelled = false;
     const engine = new HouseEngine({
       onSelectMember: (id) => onSelectRef.current(id),
       onTileClick: (pos) => onTileRef.current(pos),
@@ -50,8 +55,12 @@ export function IsometricCanvas({
 
     let observer: ResizeObserver | null = null;
     void engine.init(el, expandedRef.current).then(() => {
-      engine.syncMembers(members);
-      engine.setSelectedMember(selectedMemberId);
+      if (cancelled) return;
+      engine.syncMembers(membersRef.current);
+      engine.setSelectedMember(selectedMemberIdRef.current);
+      if (el.clientWidth > 0 && el.clientHeight > 0) {
+        engine.resize(el.clientWidth, el.clientHeight, expandedRef.current);
+      }
       observer = new ResizeObserver((entries) => {
         const rect = entries[0]?.contentRect;
         if (rect && rect.width > 0 && rect.height > 0) {
@@ -62,11 +71,13 @@ export function IsometricCanvas({
     });
 
     return () => {
+      cancelled = true;
       observer?.disconnect();
       engine.destroy();
-      engineRef.current = null;
+      if (engineRef.current === engine) {
+        engineRef.current = null;
+      }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
