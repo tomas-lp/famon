@@ -15,6 +15,11 @@ import {
   subscribeStardewSpritesLoaded,
 } from '../game/stardewSprites';
 import {
+  describeHsbColor,
+  isHsbNear,
+  type NamedHsbPreset,
+} from '../lib/colorAccessibility';
+import {
   STARDEW_COUNTS,
   type AvatarConfig,
   type Direction,
@@ -86,35 +91,35 @@ const CATEGORIES: { id: CategoryId; label: string; icon: UiSpriteName }[] = [
   { id: 'hat', label: 'Sombrero', icon: 'hat' },
 ];
 
-const EYE_PRESETS: HsbColor[] = [
-  { h: 11, s: 57, b: 47 }, // Stardew chestnut
-  { h: 210, s: 70, b: 65 }, // Ocean blue
-  { h: 135, s: 65, b: 50 }, // Forest green
-  { h: 35, s: 75, b: 62 }, // Amber hazel
-  { h: 280, s: 60, b: 62 }, // Amethyst
-  { h: 0, s: 0, b: 22 }, // Charcoal
+const EYE_PRESETS: readonly NamedHsbPreset[] = [
+  { name: 'Castaño', color: { h: 11, s: 57, b: 47 } },
+  { name: 'Azul océano', color: { h: 210, s: 70, b: 65 } },
+  { name: 'Verde bosque', color: { h: 135, s: 65, b: 50 } },
+  { name: 'Ámbar avellana', color: { h: 35, s: 75, b: 62 } },
+  { name: 'Violeta amatista', color: { h: 280, s: 60, b: 62 } },
+  { name: 'Gris carbón', color: { h: 0, s: 0, b: 22 } },
 ];
 
-const HAIR_PRESETS: HsbColor[] = [
-  { h: 14, s: 74, b: 75 }, // Stardew auburn
-  { h: 28, s: 72, b: 42 }, // Espresso brown
-  { h: 45, s: 68, b: 92 }, // Golden blonde
-  { h: 220, s: 18, b: 20 }, // Raven black
-  { h: 215, s: 12, b: 88 }, // Silver
-  { h: 335, s: 65, b: 92 }, // Rose pink
-  { h: 195, s: 75, b: 85 }, // Sky cyan
-  { h: 272, s: 62, b: 82 }, // Lavender
+const HAIR_PRESETS: readonly NamedHsbPreset[] = [
+  { name: 'Castaño cobrizo', color: { h: 14, s: 74, b: 75 } },
+  { name: 'Marrón café', color: { h: 28, s: 72, b: 42 } },
+  { name: 'Rubio dorado', color: { h: 45, s: 68, b: 92 } },
+  { name: 'Negro azabache', color: { h: 220, s: 18, b: 20 } },
+  { name: 'Gris plateado', color: { h: 215, s: 12, b: 88 } },
+  { name: 'Rosa intenso', color: { h: 335, s: 65, b: 92 } },
+  { name: 'Celeste cielo', color: { h: 195, s: 75, b: 85 } },
+  { name: 'Lila lavanda', color: { h: 272, s: 62, b: 82 } },
 ];
 
-const CLOTHING_PRESETS: HsbColor[] = [
-  { h: 0, s: 75, b: 85 }, // Crimson
-  { h: 28, s: 82, b: 90 }, // Tangerine
-  { h: 48, s: 80, b: 92 }, // Sunflower
-  { h: 130, s: 62, b: 68 }, // Leaf green
-  { h: 215, s: 74, b: 71 }, // Denim blue
-  { h: 270, s: 58, b: 78 }, // Plum
-  { h: 0, s: 0, b: 96 }, // Cream white
-  { h: 220, s: 18, b: 24 }, // Charcoal
+const CLOTHING_PRESETS: readonly NamedHsbPreset[] = [
+  { name: 'Rojo carmesí', color: { h: 0, s: 75, b: 85 } },
+  { name: 'Naranja mandarina', color: { h: 28, s: 82, b: 90 } },
+  { name: 'Amarillo girasol', color: { h: 48, s: 80, b: 92 } },
+  { name: 'Verde hoja', color: { h: 130, s: 62, b: 68 } },
+  { name: 'Azul mezclilla', color: { h: 215, s: 74, b: 71 } },
+  { name: 'Violeta ciruela', color: { h: 270, s: 58, b: 78 } },
+  { name: 'Blanco crema', color: { h: 0, s: 0, b: 96 } },
+  { name: 'Gris carbón', color: { h: 220, s: 18, b: 24 } },
 ];
 
 export function AvatarCustomizer({
@@ -612,6 +617,39 @@ function SpriteGridTile({
 
 // ── STARDEW HSB COLOR MIXER (PRESETS + H / S / B SLIDERS) ──
 
+function isLightHsb(color: HsbColor): boolean {
+  const s = color.s / 100;
+  const v = color.b / 100;
+  const c = v * s;
+  const hPrime = (((color.h % 360) + 360) % 360) / 60;
+  const x = c * (1 - Math.abs((hPrime % 2) - 1));
+  const m = v - c;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (hPrime < 1) {
+    r = c;
+    g = x;
+  } else if (hPrime < 2) {
+    r = x;
+    g = c;
+  } else if (hPrime < 3) {
+    g = c;
+    b = x;
+  } else if (hPrime < 4) {
+    g = x;
+    b = c;
+  } else if (hPrime < 5) {
+    r = x;
+    b = c;
+  } else {
+    r = c;
+    b = x;
+  }
+  const luma = 0.299 * (r + m) + 0.587 * (g + m) + 0.114 * (b + m);
+  return luma > 0.6;
+}
+
 function HsbColorPanel({
   title,
   color,
@@ -620,46 +658,89 @@ function HsbColorPanel({
 }: {
   title: string;
   color: HsbColor;
-  presets: HsbColor[];
+  presets: readonly NamedHsbPreset[];
   onChange: (next: HsbColor) => void;
 }) {
+  const [hoveredPreset, setHoveredPreset] = useState<NamedHsbPreset | null>(null);
+
+  const activePreset = useMemo(
+    () => presets.find((p) => isHsbNear(p.color, color)) ?? null,
+    [presets, color],
+  );
+
+  const displayedPreset = hoveredPreset ?? activePreset;
+  const displayedName = displayedPreset?.name ?? describeHsbColor(color);
   const currentCss = hsbToCss(color);
+  const displayedSwatchCss = hoveredPreset ? hsbToCss(hoveredPreset.color) : currentCss;
   const satLeft = hsbToCss({ h: color.h, s: 0, b: color.b });
   const satRight = hsbToCss({ h: color.h, s: 100, b: color.b });
   const briLeft = hsbToCss({ h: color.h, s: color.s, b: 0 });
   const briRight = hsbToCss({ h: color.h, s: color.s, b: 100 });
 
   return (
-    <div className="pt-1.5 border-t-2 border-[#dfc28d] space-y-1 shrink-0">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
+    <div className="pt-1.5 border-t-2 border-[#dfc28d] space-y-1.5 shrink-0">
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        <span className="font-pixel text-[8px] text-[#6e3f1d] shrink-0">{title}</span>
+        <div
+          className="flex items-center gap-1.5 min-w-0 px-1.5 py-0.5 bg-[#f7e4bc] border border-[#b5874c] rounded-[2px]"
+          aria-live="polite"
+        >
           <span
-            className="w-4 h-4 rounded-[2px] border-2 border-[#3b1e0e] shrink-0"
-            style={{ backgroundColor: currentCss }}
+            className="w-3 h-3 rounded-[2px] border border-[#3b1e0e] shrink-0"
+            style={{ backgroundColor: displayedSwatchCss }}
           />
-          <span className="font-pixel text-[8px] text-[#6e3f1d]">{title}</span>
+          <span className="text-[11px] font-bold text-[#3b1e0e] leading-tight truncate">
+            {displayedName}
+          </span>
         </div>
+      </div>
 
-        <div className="flex items-center gap-1">
-          {presets.map((p, idx) => {
-            const active =
-              Math.abs(p.h - color.h) <= 4 &&
-              Math.abs(p.s - color.s) <= 4 &&
-              Math.abs(p.b - color.b) <= 4;
-            return (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => onChange({ ...p })}
-                className={`w-4 h-4 rounded-[2px] border cursor-pointer ${
-                  active ? 'border-[#3b1e0e] scale-115 ring-1 ring-[#f59e0b]' : 'border-[#6e3f1d]'
-                }`}
-                style={{ backgroundColor: hsbToCss(p) }}
-                title="Color predefinido"
-              />
-            );
-          })}
-        </div>
+      <div className="flex items-center gap-1.5 flex-wrap">
+        {presets.map((preset) => {
+          const active = isHsbNear(preset.color, color);
+          const checkStroke = isLightHsb(preset.color) ? '#3b1e0e' : '#fff8e6';
+          return (
+            <button
+              key={preset.name}
+              type="button"
+              onClick={() => onChange({ ...preset.color })}
+              onMouseEnter={() => setHoveredPreset(preset)}
+              onMouseLeave={() =>
+                setHoveredPreset((prev) => (prev?.name === preset.name ? null : prev))
+              }
+              onFocus={() => setHoveredPreset(preset)}
+              onBlur={() =>
+                setHoveredPreset((prev) => (prev?.name === preset.name ? null : prev))
+              }
+              className={`w-5 h-5 rounded-[2px] flex items-center justify-center cursor-pointer transition-transform ${
+                active
+                  ? 'border-2 border-[#3b1e0e] scale-110 ring-1 ring-[#fff8e6]'
+                  : 'border border-[#6e3f1d] hover:scale-105 hover:border-[#3b1e0e]'
+              }`}
+              style={{ backgroundColor: hsbToCss(preset.color) }}
+              title={preset.name}
+              aria-label={preset.name}
+              aria-pressed={active}
+            >
+              {active && (
+                <svg
+                  viewBox="0 0 12 12"
+                  className="w-3 h-3 pointer-events-none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M2.2 6.2 4.8 8.8 9.8 3.4"
+                    fill="none"
+                    stroke={checkStroke}
+                    strokeWidth="2.2"
+                    strokeLinecap="square"
+                    strokeLinejoin="miter"
+                  />
+                </svg>
+              )}
+            </button>
+          );
+        })}
       </div>
 
       <div className="space-y-1">
