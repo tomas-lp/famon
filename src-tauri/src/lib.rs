@@ -397,6 +397,7 @@ fn apply_window_mode(
         }
     }
 
+    let _ = window.set_skip_taskbar(true);
     let _ = window.set_size(LogicalSize::new(layout.logical_w, layout.logical_h));
     let _ = window.set_zoom(layout.ui_scale);
 
@@ -822,6 +823,10 @@ pub fn run() {
             _ => {}
         })
         .setup(move |app| {
+            // Run as tray / menu-bar only app (no Dock icon on macOS, no taskbar icon on Windows)
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
             if cfg!(debug_assertions) {
                 app.handle().plugin(
                     tauri_plugin_log::Builder::default()
