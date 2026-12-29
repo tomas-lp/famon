@@ -1,6 +1,6 @@
 [package]
 name = "famon"
-version = "0.1.2"
+version = "0.1.3"
 description = "famon — Virtual isometric Habbo-style desktop hangout for friends"
 authors = ["tomas-lp"]
 license = "MIT"
