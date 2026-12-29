@@ -20,6 +20,7 @@ import {
   type HouseRecord,
 } from './lib/supabase';
 import {
+  computeWebStageLayout,
   getAutostart,
   getSystemActivity,
   getWindowSettings,
@@ -34,6 +35,8 @@ import {
   setWindowExpanded,
   startWindowDrag,
   toggleAutostart,
+  type AppStageMode,
+  type WebStageLayout,
 } from './lib/tauriBridge';
 import {
   ACTIVITY_META,
@@ -110,6 +113,43 @@ export default function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [widgetHovered, setWidgetHovered] = useState(false);
   const [widgetIdleElapsed, setWidgetIdleElapsed] = useState(false);
+
+  const runningInTauri = useMemo(() => isTauri(), []);
+  const [webViewport, setWebViewport] = useState(() =>
+    typeof window !== 'undefined'
+      ? { width: window.innerWidth, height: window.innerHeight }
+      : { width: 1920, height: 1080 },
+  );
+
+  useEffect(() => {
+    if (runningInTauri) return;
+    const onResize = () => {
+      setWebViewport({ width: window.innerWidth, height: window.innerHeight });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [runningInTauri]);
+
+  const stageMode: AppStageMode =
+    authStatus === 'unauthenticated'
+      ? 'login'
+      : authStatus === 'authenticated' && settings.expanded
+        ? 'expanded'
+        : 'compact';
+
+  const webStageLayout: WebStageLayout | null = useMemo(() => {
+    if (runningInTauri) return null;
+    return computeWebStageLayout(webViewport.width, webViewport.height, stageMode);
+  }, [runningInTauri, webViewport.width, webViewport.height, stageMode]);
+
+  useEffect(() => {
+    if (!webStageLayout) return;
+    const root = document.documentElement;
+    root.style.fontSize = `${(16 * webStageLayout.fontScale).toFixed(2)}px`;
+    return () => {
+      root.style.fontSize = '';
+    };
+  }, [webStageLayout]);
 
   const updater = useAppUpdater();
   const hasVisibleUpdateBanner =
@@ -550,7 +590,7 @@ export default function App() {
 
   // ── FIRST-LAUNCH LOGIN GATE ──
   if (authStatus === 'unauthenticated') {
-    return (
+    const loginView = (
       <LoginScreen
         onEmailAuth={handleEmailAuth}
         authError={authError}
@@ -558,12 +598,23 @@ export default function App() {
         updater={updater}
       />
     );
+    if (!webStageLayout) return loginView;
+    return (
+      <div className="famon-web-viewport">
+        <div
+          style={{ width: webStageLayout.width, height: webStageLayout.height }}
+          className="shrink-0"
+        >
+          {loginView}
+        </div>
+      </div>
+    );
   }
 
   // ── COMPACT BORDERLESS FLOATING WIDGET ──
   if (!settings.expanded) {
     const isWidgetDimmed = !widgetHovered && widgetIdleElapsed && !hasVisibleUpdateBanner;
-    return (
+    const compactView = (
       <div
         onPointerEnter={() => {
           setWidgetHovered(true);
@@ -592,12 +643,23 @@ export default function App() {
         />
       </div>
     );
+    if (!webStageLayout) return compactView;
+    return (
+      <div className="famon-web-viewport">
+        <div
+          style={{ width: webStageLayout.width, height: webStageLayout.height }}
+          className="shrink-0"
+        >
+          {compactView}
+        </div>
+      </div>
+    );
   }
 
   // ── EXPANDED HANGOUT WINDOW ──
   const currentActivityMeta = ACTIVITY_META[selfActivity];
 
-  return (
+  const expandedView = (
     <div className="w-full h-full p-2">
       <div className="w-full h-full sdv-window p-[7px] flex flex-col overflow-hidden">
         <header
@@ -605,7 +667,7 @@ export default function App() {
             if ((e.target as HTMLElement).closest('button, [data-no-drag]')) return;
             void startWindowDrag();
           }}
-          className="h-12 px-4 sdv-header flex items-center justify-between shrink-0 cursor-move relative z-20"
+          className="min-h-12 px-3 sm:px-4 gap-2 sdv-header flex items-center justify-between shrink-0 cursor-move relative z-20"
         >
           <div className="flex items-center gap-3">
             <span className="font-pixel text-sm text-[#fff8e6] tracking-widest [text-shadow:2px_2px_0_#3b1e0e]">
@@ -767,6 +829,19 @@ export default function App() {
             updater={updater}
           />
         </div>
+      </div>
+    </div>
+  );
+
+  if (!webStageLayout) return expandedView;
+
+  return (
+    <div className="famon-web-viewport">
+      <div
+        style={{ width: webStageLayout.width, height: webStageLayout.height }}
+        className="shrink-0"
+      >
+        {expandedView}
       </div>
     </div>
   );

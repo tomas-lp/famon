@@ -155,16 +155,41 @@ export class HouseEngine {
   private callbacks: HouseEngineCallbacks;
   private destroyed = false;
   private lastHitboxKey = '';
+  private currentResolution = 1;
+  private dprCleanup: (() => void) | null = null;
 
   constructor(callbacks: HouseEngineCallbacks = {}) {
     this.app = new Application();
     this.callbacks = callbacks;
   }
 
+  private getTargetResolution(): number {
+    // Never drop below 1x backing resolution even when WebView zoom < 1 lowers devicePixelRatio
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    return Math.min(Math.max(dpr, 1), 2);
+  }
+
+  private watchDevicePixelRatio(): void {
+    this.dprCleanup?.();
+    this.dprCleanup = null;
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+
+    const dpr = window.devicePixelRatio || 1;
+    const mql = window.matchMedia(`(resolution: ${dpr}dppx)`);
+    const onChange = () => {
+      if (this.destroyed) return;
+      this.resize(this.width, this.height, this.expanded);
+      this.watchDevicePixelRatio();
+    };
+    mql.addEventListener('change', onChange, { once: true });
+    this.dprCleanup = () => mql.removeEventListener('change', onChange);
+  }
+
   async init(containerEl: HTMLElement, expanded: boolean): Promise<void> {
     this.expanded = expanded;
-    this.width = Math.max(containerEl.clientWidth || 440, 200);
-    this.height = Math.max(containerEl.clientHeight || 340, 200);
+    this.width = Math.max(containerEl.clientWidth || 440, 160);
+    this.height = Math.max(containerEl.clientHeight || 340, 140);
+    this.currentResolution = this.getTargetResolution();
 
     await this.app.init({
       width: this.width,
@@ -172,7 +197,7 @@ export class HouseEngine {
       backgroundAlpha: 0,
       antialias: false,
       roundPixels: true,
-      resolution: Math.min(window.devicePixelRatio || 1, 2),
+      resolution: this.currentResolution,
       autoDensity: true,
     });
 
@@ -180,6 +205,8 @@ export class HouseEngine {
       this.app.destroy(true);
       return;
     }
+
+    this.watchDevicePixelRatio();
 
     const canvas = this.app.canvas as HTMLCanvasElement;
     canvas.style.display = 'block';
@@ -250,24 +277,34 @@ export class HouseEngine {
 
   resize(width: number, height: number, expanded: boolean): void {
     if (this.destroyed || !this.app.renderer) return;
-    this.width = Math.max(width, 200);
-    this.height = Math.max(height, 200);
+    this.width = Math.max(width, 160);
+    this.height = Math.max(height, 140);
     this.expanded = expanded;
-    this.app.renderer.resize(this.width, this.height);
+    const nextResolution = this.getTargetResolution();
+    if (Math.abs(nextResolution - this.currentResolution) > 0.01) {
+      this.currentResolution = nextResolution;
+      this.app.renderer.resize(this.width, this.height, nextResolution);
+    } else {
+      this.app.renderer.resize(this.width, this.height);
+    }
     this.layoutWorld();
   }
 
   private layoutWorld(): void {
-    const padX = this.expanded ? 28 : 14;
-    const padY = this.expanded ? 28 : 26;
+    const padX = this.expanded ? 20 : 14;
+    const padY = this.expanded ? 22 : 26;
     const maxScale = Math.min(
       (this.width - padX) / ROOM_NATIVE_W,
       (this.height - padY) / ROOM_NATIVE_H,
     );
-    // Prefer crisp integer/half/quarter pixel scale so 16-bit pixels stay sharp across expanded & compact views
-    const scale = this.expanded
-      ? Math.max(1, Math.floor(maxScale * 2) / 2)
-      : Math.max(1, Math.floor(maxScale * 4) / 4);
+    // Prefer crisp integer/half/quarter pixel scale so 16-bit pixels stay sharp across expanded & compact views,
+    // while gracefully shrinking below 1x only if the viewport is smaller than the native room size.
+    const scale =
+      maxScale < 1
+        ? Math.max(0.5, Math.floor(maxScale * 8) / 8)
+        : this.expanded
+          ? Math.max(1, Math.floor(maxScale * 2) / 2)
+          : Math.max(1, Math.floor(maxScale * 4) / 4);
 
     const renderedW = ROOM_NATIVE_W * scale;
     const renderedH = ROOM_NATIVE_H * scale;
@@ -629,6 +666,8 @@ export class HouseEngine {
 
   destroy(): void {
     this.destroyed = true;
+    this.dprCleanup?.();
+    this.dprCleanup = null;
     for (const tex of this.thoughtTextures.values()) tex.destroy(true);
     this.thoughtTextures.clear();
     clearAvatarTextureCache();
