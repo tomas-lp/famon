@@ -17,7 +17,9 @@ import {
 import {
   FamonRealtimeClient,
   isSupabaseEnvReady,
+  mergePresenceWithSpeech,
   type HouseRecord,
+  type RoomPresencePayload,
 } from './lib/supabase';
 import {
   getAutostart,
@@ -121,6 +123,8 @@ export default function App() {
   const profileRef = useRef(profile);
   const attachInFlightRef = useRef<Promise<void> | null>(null);
   const attachedUserIdRef = useRef<string | null>(null);
+  const sessionEpochRef = useRef(0);
+  const remoteSpeechRef = useRef<Map<string, { text: string; expiresAt: number }>>(new Map());
   const profileSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const selfManualRef = useRef(selfManual);
   const privacyPausedRef = useRef(settings.privacyPaused);
@@ -136,13 +140,11 @@ export default function App() {
 
   const effectiveSelfId = authUserId ?? profile.id;
 
-  const selfMember: HouseMember = useMemo(
+  const selfPresencePayload: RoomPresencePayload = useMemo(
     () => ({
       id: effectiveSelfId,
       name: profile.name,
       handle: `@${profile.name.toLowerCase().replace(/\s+/g, '') || 'yo'}`,
-      isSelf: true,
-      online: true,
       activity: selfActivity,
       manualOverride: selfManual,
       detail: selfDetail,
@@ -151,7 +153,6 @@ export default function App() {
       since: selfSince,
       avatar: profile.avatar,
       targetPos: selfTargetPos,
-      speech: selfSpeech,
     }),
     [
       effectiveSelfId,
@@ -163,8 +164,22 @@ export default function App() {
       selfNowPlaying,
       selfSince,
       selfTargetPos,
-      selfSpeech,
     ],
+  );
+
+  const selfPresenceRef = useRef<RoomPresencePayload>(selfPresencePayload);
+  useEffect(() => {
+    selfPresenceRef.current = selfPresencePayload;
+  }, [selfPresencePayload]);
+
+  const selfMember: HouseMember = useMemo(
+    () => ({
+      ...selfPresencePayload,
+      isSelf: true,
+      online: true,
+      speech: selfSpeech,
+    }),
+    [selfPresencePayload, selfSpeech],
   );
 
   const members: HouseMember[] = useMemo(() => {
@@ -257,9 +272,12 @@ export default function App() {
         return attachInFlightRef.current;
       }
 
+      const epoch = sessionEpochRef.current;
+
       const task = (async () => {
         try {
           const user = await rt.getSessionUser();
+          if (sessionEpochRef.current !== epoch) return;
           if (!user) {
             attachedUserIdRef.current = null;
             setAuthUserId(null);
@@ -272,6 +290,7 @@ export default function App() {
 
           if (attachedUserIdRef.current === user.id) {
             setAuthStatus('authenticated');
+            rt.ensurePresenceHealthy();
             return;
           }
 
@@ -283,6 +302,7 @@ export default function App() {
           setAuthStatus('authenticated');
 
           const dbProfile = await rt.ensureProfile(user, localProf.name, localProf.avatar);
+          if (sessionEpochRef.current !== epoch) return;
           setProfile({
             id: dbProfile.id,
             name: dbProfile.display_name,
@@ -290,43 +310,51 @@ export default function App() {
           });
 
           const house = await rt.joinMainHouse();
+          if (sessionEpochRef.current !== epoch) return;
           setActiveHouse(house);
 
           const history = await rt.loadMessages(house.id, 40);
+          if (sessionEpochRef.current !== epoch) return;
           setMessages(history);
 
           attachedUserIdRef.current = user.id;
 
+          const latestSelf = selfPresenceRef.current;
           rt.joinRoom(
             {
+              ...latestSelf,
               id: user.id,
               name: dbProfile.display_name,
               handle: `@${dbProfile.handle ?? dbProfile.display_name.toLowerCase()}`,
-              activity: selfActivity,
-              manualOverride: selfManual,
-              detail: selfDetail,
-              appName: selfAppName,
-              nowPlaying: selfNowPlaying,
-              since: selfSince,
               avatar: dbProfile.avatar,
-              targetPos: selfTargetPos,
             },
             {
+              onStatusChange: (connected) => {
+                if (sessionEpochRef.current !== epoch) return;
+                setRealtimeConnected(connected);
+              },
               onPresenceSync: (synced) => {
-                setRealtimeConnected(true);
-                setRemoteMembers(synced);
+                if (sessionEpochRef.current !== epoch) return;
+                const now = Date.now();
+                for (const [id, speech] of remoteSpeechRef.current.entries()) {
+                  if (speech.expiresAt <= now) {
+                    remoteSpeechRef.current.delete(id);
+                  }
+                }
+                setRemoteMembers((prev) =>
+                  mergePresenceWithSpeech(prev, synced, remoteSpeechRef.current, now),
+                );
               },
               onChat: (msg) => {
+                if (sessionEpochRef.current !== epoch) return;
                 setMessages((prev) => (prev.some((p) => p.id === msg.id) ? prev : [...prev.slice(-49), msg]));
+                const speech = { text: msg.text, expiresAt: Date.now() + 7000 };
                 if (msg.memberId === user.id) {
-                  setSelfSpeech({ text: msg.text, expiresAt: Date.now() + 7000 });
+                  setSelfSpeech(speech);
                 } else {
+                  remoteSpeechRef.current.set(msg.memberId, speech);
                   setRemoteMembers((prev) =>
-                    prev.map((m) =>
-                      m.id === msg.memberId
-                        ? { ...m, speech: { text: msg.text, expiresAt: Date.now() + 7000 } }
-                        : m,
-                    ),
+                    prev.map((m) => (m.id === msg.memberId ? { ...m, speech } : m)),
                   );
                 }
               },
@@ -336,6 +364,7 @@ export default function App() {
             },
           );
         } catch (err) {
+          if (sessionEpochRef.current !== epoch) return;
           attachedUserIdRef.current = null;
           setAuthError(err instanceof Error ? err.message : 'Error conectando a Supabase');
           setAuthStatus('unauthenticated');
@@ -349,7 +378,6 @@ export default function App() {
         attachInFlightRef.current = null;
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
 
@@ -370,11 +398,20 @@ export default function App() {
       void attachRoomSession(rt, profileRef.current);
     }, 0);
 
-    const { data: authSub } = rt.supabase.auth.onAuthStateChange((event) => {
+    const { data: authSub } = rt.supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_IN') {
-        void attachRoomSession(rt, profileRef.current);
+        if (attachedUserIdRef.current && session?.user?.id === attachedUserIdRef.current) {
+          void rt.handleAuthTokenRefresh(session.access_token);
+        } else {
+          void attachRoomSession(rt, profileRef.current);
+        }
+      } else if (event === 'TOKEN_REFRESHED') {
+        void rt.handleAuthTokenRefresh(session?.access_token ?? null);
       } else if (event === 'SIGNED_OUT') {
+        sessionEpochRef.current += 1;
         attachedUserIdRef.current = null;
+        remoteSpeechRef.current.clear();
+        rt.leaveRoom();
         setAuthUserId(null);
         setAuthEmail(null);
         setActiveHouse(null);
@@ -387,30 +424,18 @@ export default function App() {
     });
 
     return () => {
+      sessionEpochRef.current += 1;
       clearTimeout(initTimer);
       authSub.subscription.unsubscribe();
       rt.leaveRoom();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [attachRoomSession]);
 
-  // Push live presence updates to Supabase only when fields actually change (deduped in client)
+  // Push live presence updates to Supabase whenever presence fields change (buffered & deduped in client)
   useEffect(() => {
-    if (!realtimeRef.current || !realtimeConnected || !authUserId) return;
-    void realtimeRef.current.updatePresence({
-      id: selfMember.id,
-      name: selfMember.name,
-      handle: selfMember.handle,
-      activity: selfMember.activity,
-      manualOverride: selfMember.manualOverride,
-      detail: selfMember.detail,
-      appName: selfMember.appName,
-      nowPlaying: selfMember.nowPlaying,
-      since: selfMember.since,
-      avatar: selfMember.avatar,
-      targetPos: selfMember.targetPos,
-    });
-  }, [selfMember, realtimeConnected, authUserId]);
+    if (!realtimeRef.current || !authUserId) return;
+    void realtimeRef.current.updatePresence(selfPresencePayload);
+  }, [selfPresencePayload, authUserId]);
 
   const scheduleProfileSave = useCallback(
     (patch: { display_name?: string; avatar?: AvatarConfig }) => {

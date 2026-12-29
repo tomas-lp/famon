@@ -29,7 +29,11 @@ import {
   clearAvatarTextureCache,
   type FurnitureVisual,
 } from './pixelSprites';
-import { areStardewSpritesLoaded, loadStardewSprites } from './stardewSprites';
+import {
+  areStardewSpritesLoaded,
+  loadStardewSprites,
+  subscribeStardewSpritesLoaded,
+} from './stardewSprites';
 import {
   ACTIVITY_META,
   avatarCacheKey,
@@ -153,6 +157,10 @@ export class HouseEngine {
   private expanded = false;
   private selectedId: string | null = null;
   private callbacks: HouseEngineCallbacks;
+  private initialized = false;
+  private pendingMembers: HouseMember[] | null = null;
+  private unsubscribeSprites: (() => void) | null = null;
+  private spriteRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
   private lastHitboxKey = '';
 
@@ -190,6 +198,7 @@ export class HouseEngine {
     containerEl.appendChild(canvas);
 
     const shell = buildRoomShell();
+    this.depthLayer.sortableChildren = true;
     this.world.addChild(shell.container);
     this.world.addChild(this.floorLayer);
     this.world.addChild(this.depthLayer);
@@ -220,6 +229,9 @@ export class HouseEngine {
       if (item.floorLayer) {
         this.floorLayer.addChild(visual.container);
       } else {
+        const h = item.h ?? 1;
+        const bias = item.depthBias ?? 0;
+        visual.container.zIndex = item.y + h - 1 + bias;
         this.depthLayer.addChild(visual.container);
       }
     }
@@ -243,7 +255,30 @@ export class HouseEngine {
 
     if (this.destroyed) return;
 
+    this.unsubscribeSprites = subscribeStardewSpritesLoaded(() => {
+      if (!this.destroyed) {
+        this.refreshAllEntitySprites();
+      }
+    });
+
+    if (!areStardewSpritesLoaded()) {
+      this.spriteRetryTimer = setTimeout(() => {
+        this.spriteRetryTimer = null;
+        if (!this.destroyed) {
+          void loadStardewSprites().catch(() => {});
+        }
+      }, 1500);
+    }
+
     this.layoutWorld();
+    this.initialized = true;
+
+    if (this.pendingMembers) {
+      const queued = this.pendingMembers;
+      this.pendingMembers = null;
+      this.syncMembers(queued);
+    }
+
     this.app.ticker.maxFPS = 30;
     this.app.ticker.add((ticker) => this.update(ticker.deltaTime / 60));
   }
@@ -295,8 +330,26 @@ export class HouseEngine {
     this.selectedId = memberId;
   }
 
+  private resolveActivity(activity: ActivityCategory): ActivityCategory {
+    return Object.prototype.hasOwnProperty.call(ACTIVITY_META, activity) ? activity : 'chill';
+  }
+
+  private sanitizeTargetPos(pos: GridPos | undefined): GridPos | undefined {
+    if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return undefined;
+    const x = Math.round(pos.x);
+    const y = Math.round(pos.y);
+    if (x < 0 || y < 0 || x >= GRID_COLS || y >= GRID_ROWS) return undefined;
+    if (this.blocked.has(`${x},${y}`)) return undefined;
+    return { x, y };
+  }
+
   syncMembers(members: HouseMember[]): void {
     if (this.destroyed) return;
+    if (!this.initialized) {
+      this.pendingMembers = members;
+      return;
+    }
+
     const currentSeats = new Map<string, string>();
     for (const [id, ent] of this.entities.entries()) {
       if (ent.seatId) currentSeats.set(id, ent.seatId);
@@ -304,24 +357,30 @@ export class HouseEngine {
     const seatAssignments = assignSeats(members, currentSeats);
     const aliveIds = new Set<string>();
 
-    for (const m of members) {
-      if (!m.online) continue;
+    for (const rawMember of members) {
+      if (!rawMember.online) continue;
+      const activity = this.resolveActivity(rawMember.activity);
+      const m: HouseMember =
+        activity === rawMember.activity ? rawMember : { ...rawMember, activity };
       aliveIds.add(m.id);
 
+      const validTarget = this.sanitizeTargetPos(m.targetPos);
       const seat = seatAssignments.get(m.id);
-      const goal: GridPos = m.targetPos ?? seat?.pos ?? { x: 13, y: 8 };
-      const targetFacing: Direction = m.targetPos ? 'down' : (seat?.facing ?? 'down');
-      const targetPose: SeatPose = m.targetPos
+      const goal: GridPos = validTarget ?? seat?.pos ?? { x: 11, y: 11 };
+      const targetFacing: Direction = validTarget ? 'down' : (seat?.facing ?? 'down');
+      const targetPose: SeatPose = validTarget
         ? 'stand'
         : m.activity === 'afk'
           ? seat?.zone === 'bedroom'
             ? 'bed_sleep'
             : 'sleep'
-          : seat?.pose === 'gaming' && (m.activity === 'coding' || m.activity === 'studying')
-            ? 'typing'
-            : seat?.pose ?? 'stand';
+          : seat?.pose === 'bed_sleep'
+            ? 'sit'
+            : seat?.pose === 'gaming' && (m.activity === 'coding' || m.activity === 'studying')
+              ? 'typing'
+              : seat?.pose ?? 'stand';
 
-      const seatOffset = m.targetPos ? { x: 0, y: 0 } : (seat?.seatOffset ?? { x: 0, y: 0 });
+      const seatOffset = validTarget ? { x: 0, y: 0 } : (seat?.seatOffset ?? { x: 0, y: 0 });
 
       let entity = this.entities.get(m.id);
       if (!entity) {
@@ -344,9 +403,12 @@ export class HouseEngine {
           if (entity.path.length === 0) {
             entity.pos = { ...goal };
           }
+        } else if (entity.path.length === 0) {
+          entity.pos = { ...goal };
         }
         entity.direction = entity.path.length > 0 ? entity.direction : targetFacing;
         entity.pose = entity.path.length > 0 ? 'stand' : targetPose;
+        entity.container.zIndex = entity.pos.y + 0.1;
 
         this.refreshEntitySprite(entity, entity.path.length > 0 ? entity.lastWalkFrame : 0);
 
@@ -356,7 +418,7 @@ export class HouseEngine {
         entity.statusDot.stroke({ color: 0x1a120f, width: 0.7 });
         entity.tag.text = m.name;
 
-        if (entity.thoughtActivity !== m.activity) {
+        if (entity.thoughtActivity !== m.activity || entity.thoughtSprite.texture === Texture.EMPTY) {
           entity.thoughtActivity = m.activity;
           const tex = this.thoughtTextures.get(m.activity);
           if (tex) entity.thoughtSprite.texture = tex;
@@ -374,6 +436,12 @@ export class HouseEngine {
         ent.thoughtSprite.destroy();
         this.entities.delete(id);
       }
+    }
+  }
+
+  private refreshAllEntitySprites(): void {
+    for (const ent of this.entities.values()) {
+      this.refreshEntitySprite(ent, ent.path.length > 0 ? ent.lastWalkFrame : 0);
     }
   }
 
@@ -462,6 +530,17 @@ export class HouseEngine {
     thoughtSprite.anchor.set(0.5, 1);
     thoughtSprite.scale.set(0.85);
     this.overlayLayer.addChild(thoughtSprite);
+
+    const worldPos = gridToWorld(pos.x, pos.y);
+    const drawX = Math.round(worldPos.x + seatOffset.x);
+    const drawY = Math.round(worldPos.y + seatOffset.y);
+    container.position.set(drawX, drawY);
+    container.zIndex = pos.y + 0.1;
+
+    const showTag = this.expanded || member.id === this.selectedId || !!member.isSelf;
+    tag.visible = showTag;
+    statusDot.visible = showTag;
+    thoughtSprite.position.set(drawX + 3, drawY - (showTag ? 38 : 32));
 
     return {
       id: member.id,
@@ -610,25 +689,22 @@ export class HouseEngine {
       ent.statusDot.visible = ent.tag.visible;
       ent.statusDot.position.set(-ent.tag.width / 2 - 3.5, -34.5);
 
-      // Top-down 3/4 Y-sorting!
-      (ent.container as Container & { __depth?: number }).__depth = ent.pos.y + 0.1;
+      // Top-down 3/4 Y-sorting via PixiJS v8 sortableChildren + zIndex
+      ent.container.zIndex = ent.pos.y + 0.1;
     }
-
-    for (const { item, visual } of this.furnitureVisuals) {
-      if (item.floorLayer) continue;
-      const h = item.h ?? 1;
-      const bias = item.depthBias ?? 0;
-      (visual.container as Container & { __depth?: number }).__depth = item.y + h - 1 + bias;
-    }
-    this.depthLayer.children.sort((a, b) => {
-      const da = (a as Container & { __depth?: number }).__depth ?? 0;
-      const db = (b as Container & { __depth?: number }).__depth ?? 0;
-      return da - db;
-    });
   }
 
   destroy(): void {
     this.destroyed = true;
+    this.initialized = false;
+    this.pendingMembers = null;
+    if (this.spriteRetryTimer) {
+      clearTimeout(this.spriteRetryTimer);
+      this.spriteRetryTimer = null;
+    }
+    this.unsubscribeSprites?.();
+    this.unsubscribeSprites = null;
+    this.entities.clear();
     for (const tex of this.thoughtTextures.values()) tex.destroy(true);
     this.thoughtTextures.clear();
     clearAvatarTextureCache();
