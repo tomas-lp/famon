@@ -7,7 +7,6 @@ export type ColorblindMode = 'none' | 'protanopia' | 'deuteranopia' | 'tritanopi
 export interface ColorblindModeOption {
   id: ColorblindMode;
   label: string;
-  shortTag: string;
   description: string;
 }
 
@@ -22,25 +21,21 @@ export const COLORBLIND_MODES: readonly ColorblindModeOption[] = [
   {
     id: 'none',
     label: 'Normal',
-    shortTag: 'Sin filtro',
     description: 'Colores originales sin corrección',
   },
   {
     id: 'protanopia',
     label: 'Protanopía',
-    shortTag: 'Rojo-Verde (R)',
     description: 'Corrige deficiencia de rojo separando rojos, verdes y violetas',
   },
   {
     id: 'deuteranopia',
     label: 'Deuteranopía',
-    shortTag: 'Rojo-Verde (V)',
     description: 'Corrige deficiencia de verde diferenciando verdes, rojos y marrones',
   },
   {
     id: 'tritanopia',
     label: 'Tritanopía',
-    shortTag: 'Azul-Amarillo',
     description: 'Corrige deficiencia de azul diferenciando azules, verdes y amarillos',
   },
 ] as const;

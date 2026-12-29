@@ -381,14 +381,9 @@ export function ExpandedPanel({
                         <PxCheck className="w-3.5 h-3.5" />
                       </span>
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1.5">
-                          <span className="text-xs font-bold text-[#3b1e0e] leading-tight">
-                            {opt.label}
-                          </span>
-                          <span className="font-pixel text-[7px] px-1.5 py-0.5 bg-[#eed19b] border border-[#7a441e] rounded-[2px] text-[#5c3116] shrink-0">
-                            {opt.shortTag}
-                          </span>
-                        </div>
+                        <span className="block text-xs font-bold text-[#3b1e0e] leading-tight">
+                          {opt.label}
+                        </span>
                         <p className="mt-0.5 text-[11px] text-[#6e3f1d] leading-snug">
                           {opt.description}
                         </p>
