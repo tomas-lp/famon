@@ -3,6 +3,7 @@ import { IsometricCanvas } from './components/IsometricCanvas';
 import { ExpandedPanel } from './components/ExpandedPanel';
 import { LoginScreen } from './components/LoginScreen';
 import { UpdateBanner } from './components/UpdateBanner';
+import { WidgetStatusMenu } from './components/WidgetStatusMenu';
 import { useAppUpdater } from './hooks/useAppUpdater';
 import {
   applyUiColorblindPalette,
@@ -119,6 +120,12 @@ export default function App() {
 
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
+  const [widgetStatusMenu, setWidgetStatusMenu] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [widgetHovered, setWidgetHovered] = useState(false);
   const [widgetIdleElapsed, setWidgetIdleElapsed] = useState(false);
@@ -275,7 +282,11 @@ export default function App() {
 
     void listenSettingsChanged((s) => {
       setSettings(s);
-      if (!s.expanded) setWidgetIdleElapsed(false);
+      if (s.expanded) {
+        setWidgetStatusMenu(null);
+      } else {
+        setWidgetIdleElapsed(false);
+      }
     }).then((fn) => {
       unlistenSettings = fn;
     });
@@ -298,12 +309,12 @@ export default function App() {
 
   // Dim compact widget after 5s of inactivity without hover
   useEffect(() => {
-    if (authStatus !== 'authenticated' || settings.expanded || widgetHovered) return;
+    if (authStatus !== 'authenticated' || settings.expanded || widgetHovered || widgetStatusMenu) return;
     const timer = window.setTimeout(() => {
       setWidgetIdleElapsed(true);
     }, 5000);
     return () => window.clearTimeout(timer);
-  }, [authStatus, settings.expanded, widgetHovered]);
+  }, [authStatus, settings.expanded, widgetHovered, widgetStatusMenu]);
 
   // Toggle Tauri login window geometry whenever authStatus changes
   useEffect(() => {
@@ -501,6 +512,7 @@ export default function App() {
   );
 
   const handleToggleExpand = useCallback(async (expand: boolean) => {
+    setWidgetStatusMenu(null);
     if (!expand) {
       setWidgetHovered(false);
       setWidgetIdleElapsed(false);
@@ -516,7 +528,9 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (statusMenuOpen) {
+        if (widgetStatusMenu) {
+          setWidgetStatusMenu(null);
+        } else if (statusMenuOpen) {
           setStatusMenuOpen(false);
         } else if (settings.expanded) {
           void handleToggleExpand(false);
@@ -525,7 +539,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [settings.expanded, statusMenuOpen, handleToggleExpand]);
+  }, [settings.expanded, statusMenuOpen, widgetStatusMenu, handleToggleExpand]);
 
   const handleSelectActivity = (cat: ActivityCategory) => {
     setSelfActivity(cat);
@@ -536,12 +550,14 @@ export default function App() {
       setSelfTargetPos(undefined);
     }
     setStatusMenuOpen(false);
+    setWidgetStatusMenu(null);
   };
 
   const handleResetAutoActivity = () => {
     selfManualRef.current = false;
     setSelfManual(false);
     setStatusMenuOpen(false);
+    setWidgetStatusMenu(null);
     void getSystemActivity().then((act) => {
       if (act) applyDetectedActivity(act);
     });
@@ -650,7 +666,8 @@ export default function App() {
 
   // ── COMPACT BORDERLESS FLOATING WIDGET ──
   if (!settings.expanded) {
-    const isWidgetDimmed = !widgetHovered && widgetIdleElapsed && !hasVisibleUpdateBanner;
+    const isWidgetDimmed =
+      !widgetHovered && widgetIdleElapsed && !hasVisibleUpdateBanner && !widgetStatusMenu;
     const compactView = (
       <div
         onPointerEnter={() => {
@@ -664,6 +681,17 @@ export default function App() {
         onPointerLeave={() => {
           setWidgetHovered(false);
           setWidgetIdleElapsed(false);
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          const rect = e.currentTarget.getBoundingClientRect();
+          setWidgetIdleElapsed(false);
+          setWidgetStatusMenu({
+            x: e.clientX - rect.left,
+            y: e.clientY - rect.top,
+            width: rect.width,
+            height: rect.height,
+          });
         }}
         className={`w-full h-full relative bg-transparent transition-opacity ${
           isWidgetDimmed ? 'opacity-45 duration-500 ease-out' : 'opacity-100 duration-200 ease-in'
@@ -679,6 +707,22 @@ export default function App() {
           onTileClick={() => {}}
           onExpandWidget={() => void handleToggleExpand(true)}
         />
+        {widgetStatusMenu && (
+          <WidgetStatusMenu
+            x={widgetStatusMenu.x}
+            y={widgetStatusMenu.y}
+            containerWidth={widgetStatusMenu.width}
+            containerHeight={widgetStatusMenu.height}
+            currentActivity={selfActivity}
+            manualOverride={selfManual}
+            onSelect={handleSelectActivity}
+            onResetAuto={handleResetAutoActivity}
+            onClose={() => setWidgetStatusMenu(null)}
+            onReposition={(x, y) =>
+              setWidgetStatusMenu((prev) => (prev ? { ...prev, x, y } : null))
+            }
+          />
+        )}
       </div>
     );
     if (!webStageLayout) return compactView;
