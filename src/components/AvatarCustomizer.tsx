@@ -9,14 +9,18 @@ import {
   drawPantsThumb,
   drawShirtThumb,
   drawSkinThumb,
-  hsbToCss,
   loadStardewSprites,
   randomizeStardewAvatar,
   subscribeStardewSpritesLoaded,
 } from '../game/stardewSprites';
 import {
+  daltonizeCanvas2d,
+  daltonizeHex,
+  daltonizeHsbToCss,
   describeHsbColor,
   isHsbNear,
+  isLightDisplayedHsb,
+  type ColorblindMode,
   type NamedHsbPreset,
 } from '../lib/colorAccessibility';
 import {
@@ -33,6 +37,7 @@ type CategoryId = 'body' | 'hair' | 'shirt' | 'pants' | 'hat';
 interface AvatarCustomizerProps {
   avatar: AvatarConfig;
   name: string;
+  colorblindMode?: ColorblindMode;
   onChangeAvatar: (avatar: AvatarConfig) => void;
   onChangeName: (name: string) => void;
 }
@@ -125,6 +130,7 @@ const CLOTHING_PRESETS: readonly NamedHsbPreset[] = [
 export function AvatarCustomizer({
   avatar,
   name,
+  colorblindMode = 'none',
   onChangeAvatar,
   onChangeName,
 }: AvatarCustomizerProps) {
@@ -252,7 +258,12 @@ export function AvatarCustomizer({
         {/* Portrait + Turn / Walk / Randomize controls */}
         <div className="flex flex-col items-center gap-1.5 shrink-0">
           <div className="relative">
-            <AvatarPreview avatar={avatar} direction={direction} walking={walking} />
+            <AvatarPreview
+              avatar={avatar}
+              direction={direction}
+              walking={walking}
+              colorblindMode={colorblindMode}
+            />
             <button
               type="button"
               onClick={handleRandomize}
@@ -411,6 +422,7 @@ export function AvatarCustomizer({
                 hairColor={avatar.hairColor}
                 shirtColor={avatar.shirtColor}
                 pantsColor={avatar.pantsColor}
+                colorblindMode={colorblindMode}
                 onSelect={() => setItemValue(idx)}
               />
             );
@@ -423,6 +435,7 @@ export function AvatarCustomizer({
             title="COLOR DE OJOS"
             color={avatar.eyeColor}
             presets={EYE_PRESETS}
+            colorblindMode={colorblindMode}
             onChange={(eyeColor) => onChangeAvatar({ ...avatar, eyeColor })}
           />
         )}
@@ -432,6 +445,7 @@ export function AvatarCustomizer({
             title="COLOR DE PELO"
             color={avatar.hairColor}
             presets={HAIR_PRESETS}
+            colorblindMode={colorblindMode}
             onChange={(hairColor) => onChangeAvatar({ ...avatar, hairColor })}
           />
         )}
@@ -441,6 +455,7 @@ export function AvatarCustomizer({
             title="COLOR DE CAMISA"
             color={avatar.shirtColor}
             presets={CLOTHING_PRESETS}
+            colorblindMode={colorblindMode}
             onChange={(shirtColor) => onChangeAvatar({ ...avatar, shirtColor })}
           />
         )}
@@ -456,6 +471,7 @@ export function AvatarCustomizer({
             title="COLOR DE PANTALÓN"
             color={avatar.pantsColor}
             presets={CLOTHING_PRESETS}
+            colorblindMode={colorblindMode}
             onChange={(pantsColor) => onChangeAvatar({ ...avatar, pantsColor })}
           />
         )}
@@ -487,6 +503,7 @@ interface SpriteGridTileProps {
   hairColor: HsbColor;
   shirtColor: HsbColor;
   pantsColor: HsbColor;
+  colorblindMode: ColorblindMode;
   onSelect: () => void;
 }
 
@@ -501,6 +518,7 @@ function SpriteGridTile({
   hairColor,
   shirtColor,
   pantsColor,
+  colorblindMode,
   onSelect,
 }: SpriteGridTileProps) {
   const btnRef = useRef<HTMLButtonElement | null>(null);
@@ -559,8 +577,9 @@ function SpriteGridTile({
         drawHatThumb(ctx, index, TILE_PX);
         break;
     }
+    daltonizeCanvas2d(ctx, TILE_PX, TILE_PX, colorblindMode);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, spritesReady, category, index, gender, tintKey]);
+  }, [visible, spritesReady, category, index, gender, tintKey, colorblindMode]);
 
   const title =
     index < 0
@@ -602,13 +621,13 @@ function SpriteGridTile({
       {shirtIsDyeable && (
         <span
           className="absolute bottom-0.5 right-0.5 w-2 h-2 rounded-[1px] border border-[#3b1e0e]/70"
-          style={{ background: hsbToCss(shirtColor) }}
+          style={{ background: daltonizeHsbToCss(shirtColor, colorblindMode) }}
         />
       )}
       {pantsIsDyeable && (
         <span
           className="absolute bottom-0.5 right-0.5 w-2 h-2 rounded-[1px] border border-[#3b1e0e]/70"
-          style={{ background: hsbToCss(pantsColor) }}
+          style={{ background: daltonizeHsbToCss(pantsColor, colorblindMode) }}
         />
       )}
     </button>
@@ -617,48 +636,19 @@ function SpriteGridTile({
 
 // ── STARDEW HSB COLOR MIXER (PRESETS + H / S / B SLIDERS) ──
 
-function isLightHsb(color: HsbColor): boolean {
-  const s = color.s / 100;
-  const v = color.b / 100;
-  const c = v * s;
-  const hPrime = (((color.h % 360) + 360) % 360) / 60;
-  const x = c * (1 - Math.abs((hPrime % 2) - 1));
-  const m = v - c;
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  if (hPrime < 1) {
-    r = c;
-    g = x;
-  } else if (hPrime < 2) {
-    r = x;
-    g = c;
-  } else if (hPrime < 3) {
-    g = c;
-    b = x;
-  } else if (hPrime < 4) {
-    g = x;
-    b = c;
-  } else if (hPrime < 5) {
-    r = x;
-    b = c;
-  } else {
-    r = c;
-    b = x;
-  }
-  const luma = 0.299 * (r + m) + 0.587 * (g + m) + 0.114 * (b + m);
-  return luma > 0.6;
-}
+const HUE_STOPS = ['#ff0000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#ff00ff', '#ff0000'] as const;
 
 function HsbColorPanel({
   title,
   color,
   presets,
+  colorblindMode,
   onChange,
 }: {
   title: string;
   color: HsbColor;
   presets: readonly NamedHsbPreset[];
+  colorblindMode: ColorblindMode;
   onChange: (next: HsbColor) => void;
 }) {
   const [hoveredPreset, setHoveredPreset] = useState<NamedHsbPreset | null>(null);
@@ -670,12 +660,15 @@ function HsbColorPanel({
 
   const displayedPreset = hoveredPreset ?? activePreset;
   const displayedName = displayedPreset?.name ?? describeHsbColor(color);
-  const currentCss = hsbToCss(color);
-  const displayedSwatchCss = hoveredPreset ? hsbToCss(hoveredPreset.color) : currentCss;
-  const satLeft = hsbToCss({ h: color.h, s: 0, b: color.b });
-  const satRight = hsbToCss({ h: color.h, s: 100, b: color.b });
-  const briLeft = hsbToCss({ h: color.h, s: color.s, b: 0 });
-  const briRight = hsbToCss({ h: color.h, s: color.s, b: 100 });
+  const currentCss = daltonizeHsbToCss(color, colorblindMode);
+  const displayedSwatchCss = hoveredPreset
+    ? daltonizeHsbToCss(hoveredPreset.color, colorblindMode)
+    : currentCss;
+  const hueGradient = `linear-gradient(90deg, ${HUE_STOPS.map((stop) => daltonizeHex(stop, colorblindMode)).join(', ')})`;
+  const satLeft = daltonizeHsbToCss({ h: color.h, s: 0, b: color.b }, colorblindMode);
+  const satRight = daltonizeHsbToCss({ h: color.h, s: 100, b: color.b }, colorblindMode);
+  const briLeft = daltonizeHsbToCss({ h: color.h, s: color.s, b: 0 }, colorblindMode);
+  const briRight = daltonizeHsbToCss({ h: color.h, s: color.s, b: 100 }, colorblindMode);
 
   return (
     <div className="pt-1.5 border-t-2 border-[#dfc28d] space-y-1.5 shrink-0">
@@ -698,7 +691,7 @@ function HsbColorPanel({
       <div className="flex items-center gap-1.5 flex-wrap">
         {presets.map((preset) => {
           const active = isHsbNear(preset.color, color);
-          const checkStroke = isLightHsb(preset.color) ? '#3b1e0e' : '#fff8e6';
+          const checkStroke = isLightDisplayedHsb(preset.color, colorblindMode) ? '#3b1e0e' : '#fff8e6';
           return (
             <button
               key={preset.name}
@@ -717,7 +710,7 @@ function HsbColorPanel({
                   ? 'border-2 border-[#3b1e0e] scale-110 ring-1 ring-[#fff8e6]'
                   : 'border border-[#6e3f1d] hover:scale-105 hover:border-[#3b1e0e]'
               }`}
-              style={{ backgroundColor: hsbToCss(preset.color) }}
+              style={{ backgroundColor: daltonizeHsbToCss(preset.color, colorblindMode) }}
               title={preset.name}
               aria-label={preset.name}
               aria-pressed={active}
@@ -748,7 +741,7 @@ function HsbColorPanel({
           label="T"
           value={color.h}
           max={360}
-          gradient="linear-gradient(90deg, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000)"
+          gradient={hueGradient}
           onChange={(h) => onChange({ ...color, h })}
         />
         <SliderRow

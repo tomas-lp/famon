@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { HouseEngine } from '../game/HouseEngine';
+import type { ColorblindMode } from '../lib/colorAccessibility';
 import { setHouseHitbox, startWindowDrag } from '../lib/tauriBridge';
 import type { GridPos, HouseMember } from '../types/famon';
 
@@ -7,6 +8,7 @@ interface IsometricCanvasProps {
   expanded: boolean;
   members: HouseMember[];
   selectedMemberId: string | null;
+  colorblindMode?: ColorblindMode;
   onSelectMember: (id: string | null) => void;
   onTileClick: (pos: GridPos) => void;
   onExpandWidget: () => void;
@@ -16,6 +18,7 @@ export function IsometricCanvas({
   expanded,
   members,
   selectedMemberId,
+  colorblindMode = 'none',
   onSelectMember,
   onTileClick,
   onExpandWidget,
@@ -26,6 +29,7 @@ export function IsometricCanvas({
   const expandedRef = useRef(expanded);
   const membersRef = useRef(members);
   const selectedMemberIdRef = useRef(selectedMemberId);
+  const colorblindModeRef = useRef(colorblindMode);
   const onSelectRef = useRef(onSelectMember);
   const onTileRef = useRef(onTileClick);
 
@@ -33,9 +37,10 @@ export function IsometricCanvas({
     expandedRef.current = expanded;
     membersRef.current = members;
     selectedMemberIdRef.current = selectedMemberId;
+    colorblindModeRef.current = colorblindMode;
     onSelectRef.current = onSelectMember;
     onTileRef.current = onTileClick;
-  }, [expanded, members, selectedMemberId, onSelectMember, onTileClick]);
+  }, [expanded, members, selectedMemberId, colorblindMode, onSelectMember, onTileClick]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -58,6 +63,7 @@ export function IsometricCanvas({
       if (cancelled) return;
       engine.syncMembers(membersRef.current);
       engine.setSelectedMember(selectedMemberIdRef.current);
+      engine.setColorblindMode(colorblindModeRef.current);
       if (el.clientWidth > 0 && el.clientHeight > 0) {
         engine.resize(el.clientWidth, el.clientHeight, expandedRef.current);
       }
@@ -94,6 +100,10 @@ export function IsometricCanvas({
   useEffect(() => {
     engineRef.current?.setSelectedMember(selectedMemberId);
   }, [selectedMemberId]);
+
+  useEffect(() => {
+    engineRef.current?.setColorblindMode(colorblindMode);
+  }, [colorblindMode]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (expanded || e.button !== 0) return;

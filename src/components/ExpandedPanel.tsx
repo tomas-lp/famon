@@ -3,6 +3,7 @@ import type { AppUpdaterState } from '../hooks/useAppUpdater';
 import {
   COLORBLIND_MODES,
   REFERENCE_COLOR_SWATCHES,
+  daltonizeHex,
   type ColorblindMode,
 } from '../lib/colorAccessibility';
 import { isTauri } from '../lib/tauriBridge';
@@ -106,9 +107,9 @@ export function ExpandedPanel({
   const onlineCount = members.filter((m) => m.online).length;
 
   return (
-    <aside className="w-[clamp(16.5rem,36%,21.75rem)] h-full flex flex-col border-l-[3px] border-[#3b1e0e] bg-[#f3ddb0] shrink-0">
+    <aside className="w-[clamp(16.5rem,36%,21.75rem)] h-full flex flex-col border-l-[3px] border-[var(--sdv-ink)] bg-[var(--sdv-aside-bg)] shrink-0">
       {/* Wooden pixel tabs */}
-      <nav className="grid grid-cols-4 gap-1.5 p-2 bg-[#dfbc7e] border-b-[3px] border-[#3b1e0e]">
+      <nav className="grid grid-cols-4 gap-1.5 p-2 bg-[var(--sdv-nav-bg)] border-b-[3px] border-[var(--sdv-ink)]">
         {(
           [
             { id: 'members', label: `Sala`, icon: PxUsers },
@@ -156,8 +157,8 @@ export function ExpandedPanel({
                   <span
                     className="text-xs font-semibold px-2 py-0.5 border-2 border-[#3b1e0e]/40 rounded-[3px] flex items-center gap-1"
                     style={{
-                      color: ACTIVITY_META[selected.activity].color,
-                      background: ACTIVITY_META[selected.activity].bg,
+                      color: daltonizeHex(ACTIVITY_META[selected.activity].color, colorblindMode),
+                      background: daltonizeHex(ACTIVITY_META[selected.activity].bg, colorblindMode),
                     }}
                   >
                     <PxActivityIcon category={selected.activity} className="w-3.5 h-3.5" />
@@ -190,9 +191,13 @@ export function ExpandedPanel({
               </span>
               <span className="text-xs font-semibold flex items-center gap-1.5 text-[#3b1e0e]">
                 <span
-                  className={`w-2 h-2 border border-[#3b1e0e] ${
-                    realtimeConnected ? 'bg-[#5b9e38]' : 'bg-[#d97706]'
-                  }`}
+                  className="w-2 h-2 border border-[#3b1e0e]"
+                  style={{
+                    backgroundColor: daltonizeHex(
+                      realtimeConnected ? '#5b9e38' : '#d97706',
+                      colorblindMode,
+                    ),
+                  }}
                 />
                 {realtimeConnected ? 'En vivo' : 'Conectando...'}
               </span>
@@ -211,7 +216,10 @@ export function ExpandedPanel({
                 >
                   <div
                     className="w-8 h-8 border-2 border-[#7a441e] rounded-[3px] flex items-center justify-center shrink-0"
-                    style={{ background: meta.bg, color: meta.color }}
+                    style={{
+                      background: daltonizeHex(meta.bg, colorblindMode),
+                      color: daltonizeHex(meta.color, colorblindMode),
+                    }}
                   >
                     <PxActivityIcon category={m.activity} className="w-4 h-4" />
                   </div>
@@ -299,6 +307,7 @@ export function ExpandedPanel({
           <AvatarCustomizer
             avatar={selfMember.avatar}
             name={selfMember.name}
+            colorblindMode={colorblindMode}
             onChangeAvatar={onUpdateAvatar}
             onChangeName={onUpdateName}
           />
@@ -365,8 +374,8 @@ export function ExpandedPanel({
                       }`}
                     >
                       <span
-                        className={`mt-0.5 w-5 h-5 border-2 border-[#3b1e0e] rounded-[2px] flex items-center justify-center shrink-0 ${
-                          active ? 'bg-[#5b9e38] text-[#fffbeb]' : 'bg-[#e3c185] text-transparent'
+                        className={`mt-0.5 w-5 h-5 border-2 border-[var(--sdv-ink)] rounded-[2px] flex items-center justify-center shrink-0 ${
+                          active ? 'bg-[var(--sdv-btn-green-bg)] text-[#fffbeb]' : 'bg-[var(--sdv-card-shadow)] text-transparent'
                         }`}
                       >
                         <PxCheck className="w-3.5 h-3.5" />
@@ -399,21 +408,28 @@ export function ExpandedPanel({
                   </span>
                 </div>
                 <div className="grid grid-cols-6 gap-1">
-                  {REFERENCE_COLOR_SWATCHES.map((swatch) => (
-                    <div
-                      key={swatch.name}
-                      className="flex flex-col items-center gap-0.5"
-                      title={swatch.name}
-                    >
-                      <span
-                        className="w-full h-5 rounded-[2px] border-2 border-[#3b1e0e] block"
-                        style={{ backgroundColor: swatch.hex }}
-                      />
-                      <span className="text-[9px] font-bold text-[#5c3116] leading-tight truncate max-w-full">
-                        {swatch.name}
-                      </span>
-                    </div>
-                  ))}
+                  {REFERENCE_COLOR_SWATCHES.map((swatch) => {
+                    const displayHex = daltonizeHex(swatch.hex, colorblindMode);
+                    return (
+                      <div
+                        key={swatch.name}
+                        className="flex flex-col items-center gap-0.5"
+                        title={
+                          colorblindMode === 'none'
+                            ? swatch.name
+                            : `${swatch.name} (${swatch.hex} → ${displayHex})`
+                        }
+                      >
+                        <span
+                          className="w-full h-5 rounded-[2px] border-2 border-[var(--sdv-ink)] block transition-colors duration-150"
+                          style={{ backgroundColor: displayHex }}
+                        />
+                        <span className="text-[9px] font-bold text-[#5c3116] leading-tight truncate max-w-full">
+                          {swatch.name}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -528,8 +544,8 @@ function ToggleRow({
       className="w-full p-2 sdv-card hover:bg-[#fff9e8] flex items-center gap-2.5 text-left cursor-pointer"
     >
       <div
-        className={`w-7 h-7 border-2 border-[#3b1e0e] rounded-[2px] flex items-center justify-center shrink-0 ${
-          active ? 'bg-[#5b9e38] text-[#fffbeb]' : 'bg-[#e3c185] text-[#6e3f1d]'
+        className={`w-7 h-7 border-2 border-[var(--sdv-ink)] rounded-[2px] flex items-center justify-center shrink-0 ${
+          active ? 'bg-[var(--sdv-btn-green-bg)] text-[#fffbeb]' : 'bg-[var(--sdv-card-shadow)] text-[#6e3f1d]'
         }`}
       >
         <Icon className="w-4 h-4" />
@@ -539,8 +555,8 @@ function ToggleRow({
         <p className="text-[11px] text-[#7a4b25] truncate">{desc}</p>
       </div>
       <div
-        className={`w-9 h-5 border-2 border-[#3b1e0e] rounded-[2px] p-0.5 shrink-0 ${
-          active ? 'bg-[#5b9e38]' : 'bg-[#cbb07e]'
+        className={`w-9 h-5 border-2 border-[var(--sdv-ink)] rounded-[2px] p-0.5 shrink-0 ${
+          active ? 'bg-[var(--sdv-btn-green-bg)]' : 'bg-[#cbb07e]'
         }`}
       >
         <div

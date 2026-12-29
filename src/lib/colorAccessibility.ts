@@ -1,3 +1,5 @@
+import type { ColorMatrix } from 'pixi.js';
+import { hsbToRgb } from '../game/stardewSprites';
 import type { HsbColor } from '../types/famon';
 
 export type ColorblindMode = 'none' | 'protanopia' | 'deuteranopia' | 'tritanopia';
@@ -7,7 +9,6 @@ export interface ColorblindModeOption {
   label: string;
   shortTag: string;
   description: string;
-  filterId: string | null;
 }
 
 export interface NamedHsbPreset {
@@ -23,28 +24,24 @@ export const COLORBLIND_MODES: readonly ColorblindModeOption[] = [
     label: 'Normal',
     shortTag: 'Sin filtro',
     description: 'Colores originales sin corrección',
-    filterId: null,
   },
   {
     id: 'protanopia',
     label: 'Protanopía',
     shortTag: 'Rojo-Verde (R)',
     description: 'Corrige deficiencia de rojo separando rojos, verdes y violetas',
-    filterId: 'famon-daltonize-protanopia',
   },
   {
     id: 'deuteranopia',
     label: 'Deuteranopía',
     shortTag: 'Rojo-Verde (V)',
     description: 'Corrige deficiencia de verde diferenciando verdes, rojos y marrones',
-    filterId: 'famon-daltonize-deuteranopia',
   },
   {
     id: 'tritanopia',
     label: 'Tritanopía',
     shortTag: 'Azul-Amarillo',
     description: 'Corrige deficiencia de azul diferenciando azules, verdes y amarillos',
-    filterId: 'famon-daltonize-tritanopia',
   },
 ] as const;
 
@@ -57,7 +54,7 @@ type Matrix3x3 = readonly [
 /**
  * Derivación matemática de matrices de DALTONIZACIÓN (corrección, NO simulación):
  *
- * 1. Partimos de las matrices fisiológicas de simulación dicromática en RGB lineal
+ * 1. Partimos de las matrices fisiológicas de simulación dicromática
  *    de Machado, Oliveira & Fernandes (IEEE TVCG, 2009, severidad = 1.0):
  *      C_sim = S · C_orig
  *    Todas las filas de S suman 1.0, preservando blancos y grises neutros.
@@ -67,38 +64,16 @@ type Matrix3x3 = readonly [
  *    Para cualquier tono neutro (R = G = B), E = (0, 0, 0).
  *
  * 3. Desplazamos el error E hacia canales que la persona SÍ percibe con nitidez
- *    mediante una matriz de redistribución M_shift (principio de daltonización LMS de
+ *    mediante una matriz de redistribución M_shift (principio de daltonización de
  *    Fidaner, Lin & Ozguven, 2005):
  *      C_corr = C_orig + M_shift · E = [I + M_shift · (I - S)] · C_orig
  *
- *    - Protanopía (pérdida de conos L / rojo):
- *      M_shift = [[0, 0, 0], [0.7, 1, 0], [0.7, 0, 1]]
- *      Desplaza el error perdido del canal rojo hacia verde y azul perceptibles.
- *      Resultado D_protan:
- *        R' =  1.000000·R + 0.000000·G + 0.000000·B
- *        G' =  0.478897·R + 0.476911·G + 0.044192·B
- *        B' =  0.597282·R - 0.688692·G + 1.091410·B
- *
- *    - Deuteranopía (pérdida de conos M / verde):
- *      M_shift = [[0, 0, 0], [0.7, 1, 0], [0.7, 0, 1]]
- *      Traslada la confusión rojo-verde hacia el eje azul y contraste de luminancia.
- *      Resultado D_deutan:
- *        R' =  1.000000·R + 0.000000·G + 0.000000·B
- *        G' =  0.162790·R + 0.725047·G + 0.112165·B
- *        B' =  0.454695·R - 0.645392·G + 1.190697·B
- *
- *    - Tritanopía (pérdida de conos S / azul):
- *      M_shift = [[0, 0, 0.7], [0, 0, 0.7], [0, 0, 0]]
- *      Traslada el error perdido del canal azul hacia los canales rojo y verde intactos.
- *      Resultado D_tritan:
- *        R' =  0.996687·R - 0.483957·G + 0.487270·B
- *        G' = -0.003313·R + 0.516043·G + 0.487270·B
- *        B' =  0.000000·R + 0.000000·G + 1.000000·B
- *
- * 4. La fila alfa se mantiene como identidad (0 0 0 1 0) para conservar intacta
- *    la transparencia de la ventana (bg-transparent) y los sprites pixel art.
- *    Los filtros SVG utilizan color-interpolation-filters="linearRGB" para coincidir
- *    exactamente con el espacio lineal del modelo de Machado (2009).
+ * 4. La misma matriz D se aplica de forma unificada en:
+ *    - PixiJS `ColorMatrixFilter` (GPU nativo para la casa y avatares en sala)
+ *    - Canvas 2D (`AvatarPreview` y miniaturas del customizador)
+ *    - Colores CSS / swatches / paleta Stardew del menú UI
+ *    Evita por completo CSS `filter: url(#...)`, que en macOS WKWebView omite capas
+ *    WebGL y congela repintados dentro de contenedores con scroll (`overflow-y: auto`).
  */
 const SIMULATION_MATRICES: Record<Exclude<ColorblindMode, 'none'>, Matrix3x3> = {
   protanopia: [
@@ -136,33 +111,173 @@ const ERROR_SHIFT_MATRICES: Record<Exclude<ColorblindMode, 'none'>, Matrix3x3> =
   ],
 };
 
-function deriveDaltonizationFeColorMatrix(sim: Matrix3x3, shift: Matrix3x3): string {
-  const err: number[][] = [0, 1, 2].map((i) =>
+function deriveDaltonizationMatrix(sim: Matrix3x3, shift: Matrix3x3): Matrix3x3 {
+  const err = [0, 1, 2].map((i) =>
     [0, 1, 2].map((j) => (i === j ? 1 : 0) - sim[i][j]),
   );
 
-  const correctedRows = [0, 1, 2].map((i) =>
+  const rows = [0, 1, 2].map((i) =>
     [0, 1, 2].map((j) => {
       const shifted =
         shift[i][0] * err[0][j] + shift[i][1] * err[1][j] + shift[i][2] * err[2][j];
-      return (i === j ? 1 : 0) + shifted;
+      return Number(((i === j ? 1 : 0) + shifted).toFixed(6));
     }),
   );
 
-  const fmt = (n: number) => Number(n.toFixed(6)).toString();
-  const rgbRows = correctedRows.map((row) => `${fmt(row[0])} ${fmt(row[1])} ${fmt(row[2])} 0 0`);
-  return [...rgbRows, '0 0 0 1 0'].join('\n');
+  return [
+    [rows[0][0], rows[0][1], rows[0][2]],
+    [rows[1][0], rows[1][1], rows[1][2]],
+    [rows[2][0], rows[2][1], rows[2][2]],
+  ] as const;
 }
 
-export const DALTONIZATION_FILTER_DEFS: readonly {
-  mode: Exclude<ColorblindMode, 'none'>;
-  id: string;
-  matrix: string;
-}[] = (['protanopia', 'deuteranopia', 'tritanopia'] as const).map((mode) => ({
-  mode,
-  id: `famon-daltonize-${mode}`,
-  matrix: deriveDaltonizationFeColorMatrix(SIMULATION_MATRICES[mode], ERROR_SHIFT_MATRICES[mode]),
-}));
+export const DALTONIZATION_MATRICES: Record<Exclude<ColorblindMode, 'none'>, Matrix3x3> = {
+  protanopia: deriveDaltonizationMatrix(
+    SIMULATION_MATRICES.protanopia,
+    ERROR_SHIFT_MATRICES.protanopia,
+  ),
+  deuteranopia: deriveDaltonizationMatrix(
+    SIMULATION_MATRICES.deuteranopia,
+    ERROR_SHIFT_MATRICES.deuteranopia,
+  ),
+  tritanopia: deriveDaltonizationMatrix(
+    SIMULATION_MATRICES.tritanopia,
+    ERROR_SHIFT_MATRICES.tritanopia,
+  ),
+};
+
+export function getDaltonizationColorMatrix(mode: ColorblindMode): ColorMatrix | null {
+  if (mode === 'none') return null;
+  const m = DALTONIZATION_MATRICES[mode];
+  return [
+    m[0][0], m[0][1], m[0][2], 0, 0,
+    m[1][0], m[1][1], m[1][2], 0, 0,
+    m[2][0], m[2][1], m[2][2], 0, 0,
+    0, 0, 0, 1, 0,
+  ];
+}
+
+function clampByte(v: number): number {
+  if (v <= 0) return 0;
+  if (v >= 255) return 255;
+  return Math.round(v);
+}
+
+export function daltonizeRgb(
+  r: number,
+  g: number,
+  b: number,
+  mode: ColorblindMode,
+): [number, number, number] {
+  if (mode === 'none') return [clampByte(r), clampByte(g), clampByte(b)];
+  const m = DALTONIZATION_MATRICES[mode];
+  return [
+    clampByte(m[0][0] * r + m[0][1] * g + m[0][2] * b),
+    clampByte(m[1][0] * r + m[1][1] * g + m[1][2] * b),
+    clampByte(m[2][0] * r + m[2][1] * g + m[2][2] * b),
+  ];
+}
+
+export function daltonizeHex(hex: string, mode: ColorblindMode): string {
+  if (mode === 'none') return hex;
+  const clean = hex.trim().replace(/^#/, '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return hex;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const [dr, dg, db] = daltonizeRgb(r, g, b, mode);
+  return `#${dr.toString(16).padStart(2, '0')}${dg.toString(16).padStart(2, '0')}${db.toString(16).padStart(2, '0')}`;
+}
+
+export function daltonizeHsbToCss(color: HsbColor, mode: ColorblindMode): string {
+  const [r, g, b] = hsbToRgb(color.h, color.s, color.b);
+  const [dr, dg, db] = daltonizeRgb(r, g, b, mode);
+  return `rgb(${dr}, ${dg}, ${db})`;
+}
+
+export function isLightDisplayedHsb(color: HsbColor, mode: ColorblindMode): boolean {
+  const [r, g, b] = hsbToRgb(color.h, color.s, color.b);
+  const [dr, dg, db] = daltonizeRgb(r, g, b, mode);
+  const luma = (0.299 * dr + 0.587 * dg + 0.114 * db) / 255;
+  return luma > 0.6;
+}
+
+export function daltonizeCanvas2d(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  mode: ColorblindMode,
+): void {
+  if (mode === 'none' || width <= 0 || height <= 0) return;
+  const m = DALTONIZATION_MATRICES[mode];
+  const m00 = m[0][0], m01 = m[0][1], m02 = m[0][2];
+  const m10 = m[1][0], m11 = m[1][1], m12 = m[1][2];
+  const m20 = m[2][0], m21 = m[2][1], m22 = m[2][2];
+
+  const imgData = ctx.getImageData(0, 0, width, height);
+  const d = imgData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] === 0) continue;
+    const r = d[i];
+    const g = d[i + 1];
+    const b = d[i + 2];
+    const nr = m00 * r + m01 * g + m02 * b;
+    const ng = m10 * r + m11 * g + m12 * b;
+    const nb = m20 * r + m21 * g + m22 * b;
+    d[i] = nr <= 0 ? 0 : nr >= 255 ? 255 : Math.round(nr);
+    d[i + 1] = ng <= 0 ? 0 : ng >= 255 ? 255 : Math.round(ng);
+    d[i + 2] = nb <= 0 ? 0 : nb >= 255 ? 255 : Math.round(nb);
+  }
+  ctx.putImageData(imgData, 0, 0);
+}
+
+const UI_THEME_BASE_COLORS: Record<string, string> = {
+  '--sdv-ink': '#3b1e0e',
+  '--sdv-window-bg': '#f7e4bc',
+  '--sdv-window-mid': '#9a5b2c',
+  '--sdv-window-hi': '#d99b52',
+  '--sdv-window-lo': '#5c3116',
+  '--sdv-pill-hi': '#c88642',
+  '--sdv-pill-lo': '#7a441e',
+  '--sdv-card-bg': '#fff4d8',
+  '--sdv-card-shadow': '#e3c185',
+  '--sdv-card-active-bg': '#ffe8a3',
+  '--sdv-card-active-hi': '#fff7d6',
+  '--sdv-card-active-lo': '#d69c42',
+  '--sdv-btn-bg': '#eed19b',
+  '--sdv-btn-hover': '#f7dfad',
+  '--sdv-btn-lo': '#b87e3c',
+  '--sdv-btn-green-bg': '#5b9e38',
+  '--sdv-btn-green-hover': '#6ab043',
+  '--sdv-btn-green-border': '#264215',
+  '--sdv-btn-green-hi': '#8ad158',
+  '--sdv-btn-green-lo': '#39691f',
+  '--sdv-header-bg': '#b56f36',
+  '--sdv-header-hi': '#db9a54',
+  '--sdv-header-lo': '#7a441e',
+  '--sdv-input-bg': '#fff8e6',
+  '--sdv-input-border': '#6b3b1e',
+  '--sdv-input-shadow': '#e6cc98',
+  '--sdv-scroll-track': '#e5c68f',
+  '--sdv-scroll-border': '#8c5527',
+  '--sdv-scroll-thumb': '#a4632f',
+  '--sdv-scroll-thumb-hover': '#bd773c',
+  '--sdv-canvas-bg': '#efe0b8',
+  '--sdv-aside-bg': '#f3ddb0',
+  '--sdv-nav-bg': '#dfbc7e',
+};
+
+export function applyUiColorblindPalette(mode: ColorblindMode): void {
+  if (typeof document === 'undefined') return;
+  const rootStyle = document.documentElement.style;
+  for (const [varName, baseHex] of Object.entries(UI_THEME_BASE_COLORS)) {
+    if (mode === 'none') {
+      rootStyle.removeProperty(varName);
+    } else {
+      rootStyle.setProperty(varName, daltonizeHex(baseHex, mode));
+    }
+  }
+}
 
 export const REFERENCE_COLOR_SWATCHES: readonly { name: string; hex: string }[] = [
   { name: 'Rojo', hex: '#d93636' },
@@ -200,11 +315,6 @@ export function saveColorblindMode(mode: ColorblindMode): void {
   } catch {
     // Ignore storage access errors
   }
-}
-
-export function getColorblindFilterCss(mode: ColorblindMode): string | undefined {
-  if (mode === 'none') return undefined;
-  return `url(#famon-daltonize-${mode})`;
 }
 
 /**

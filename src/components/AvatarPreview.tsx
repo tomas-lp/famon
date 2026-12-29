@@ -7,12 +7,17 @@ import {
   renderStardewAvatarCanvas,
   subscribeStardewSpritesLoaded,
 } from '../game/stardewSprites';
+import {
+  daltonizeCanvas2d,
+  type ColorblindMode,
+} from '../lib/colorAccessibility';
 import type { AvatarConfig, Direction } from '../types/famon';
 
 interface AvatarPreviewProps {
   avatar: AvatarConfig;
   direction?: Direction;
   walking?: boolean;
+  colorblindMode?: ColorblindMode;
 }
 
 // 3x integer scale of Stardew Valley's 32x48 playerbg.png (trimmed 6px top/bottom for compact sidebar fit)
@@ -28,6 +33,7 @@ export function AvatarPreview({
   avatar,
   direction = 'down',
   walking = false,
+  colorblindMode = 'none',
 }: AvatarPreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [loaded, setLoaded] = useState(() => areStardewSpritesLoaded());
@@ -101,7 +107,8 @@ export function AvatarPreview({
     const dx = Math.floor((PORTRAIT_W - dw) / 2);
     const dy = PORTRAIT_H - dh - 10;
     ctx.drawImage(sprite, dx, dy, dw, dh);
-  }, [avatar, direction, loaded, walking, walkStep, hasPrismatic, prismaticPhase]);
+    daltonizeCanvas2d(ctx, PORTRAIT_W, PORTRAIT_H, colorblindMode);
+  }, [avatar, direction, loaded, walking, walkStep, hasPrismatic, prismaticPhase, colorblindMode]);
 
   return (
     <div className="relative w-[104px] h-[136px] p-1 bg-[#7a441e] border-2 border-[#3b1e0e] rounded-[3px] shadow-[inset_1px_1px_0_#d99b52,inset_-1px_-1px_0_#4a2612] shrink-0">

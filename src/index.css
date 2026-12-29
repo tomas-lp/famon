@@ -1,5 +1,41 @@
 @import "tailwindcss";
 
+:root {
+  --sdv-ink: #3b1e0e;
+  --sdv-window-bg: #f7e4bc;
+  --sdv-window-mid: #9a5b2c;
+  --sdv-window-hi: #d99b52;
+  --sdv-window-lo: #5c3116;
+  --sdv-pill-hi: #c88642;
+  --sdv-pill-lo: #7a441e;
+  --sdv-card-bg: #fff4d8;
+  --sdv-card-shadow: #e3c185;
+  --sdv-card-active-bg: #ffe8a3;
+  --sdv-card-active-hi: #fff7d6;
+  --sdv-card-active-lo: #d69c42;
+  --sdv-btn-bg: #eed19b;
+  --sdv-btn-hover: #f7dfad;
+  --sdv-btn-lo: #b87e3c;
+  --sdv-btn-green-bg: #5b9e38;
+  --sdv-btn-green-hover: #6ab043;
+  --sdv-btn-green-border: #264215;
+  --sdv-btn-green-hi: #8ad158;
+  --sdv-btn-green-lo: #39691f;
+  --sdv-header-bg: #b56f36;
+  --sdv-header-hi: #db9a54;
+  --sdv-header-lo: #7a441e;
+  --sdv-input-bg: #fff8e6;
+  --sdv-input-border: #6b3b1e;
+  --sdv-input-shadow: #e6cc98;
+  --sdv-scroll-track: #e5c68f;
+  --sdv-scroll-border: #8c5527;
+  --sdv-scroll-thumb: #a4632f;
+  --sdv-scroll-thumb-hover: #bd773c;
+  --sdv-canvas-bg: #efe0b8;
+  --sdv-aside-bg: #f3ddb0;
+  --sdv-nav-bg: #dfbc7e;
+}
+
 @layer base {
   html,
   body,
@@ -10,7 +46,7 @@
     padding: 0;
     background: transparent !important;
     font-family: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
-    color: #3b1e0e;
+    color: var(--sdv-ink);
     overflow: hidden;
   }
 }
@@ -21,113 +57,113 @@
 
 /* Stardew Valley 16-bit wooden outer window frame */
 .sdv-window {
-  background-color: #f7e4bc;
-  border: 3px solid #3b1e0e;
+  background-color: var(--sdv-window-bg);
+  border: 3px solid var(--sdv-ink);
   border-radius: 4px;
   box-shadow:
-    inset 0 0 0 3px #9a5b2c,
-    inset 0 0 0 5px #d99b52,
-    inset 0 0 0 7px #5c3116,
+    inset 0 0 0 3px var(--sdv-window-mid),
+    inset 0 0 0 5px var(--sdv-window-hi),
+    inset 0 0 0 7px var(--sdv-window-lo),
     0 6px 0 rgba(43, 22, 12, 0.35);
 }
 
 /* Compact wooden badge for widget mode */
 .sdv-pill {
-  background-color: #f7e4bc;
-  border: 2px solid #3b1e0e;
+  background-color: var(--sdv-window-bg);
+  border: 2px solid var(--sdv-ink);
   border-radius: 3px;
   box-shadow:
-    inset 0 0 0 2px #c88642,
-    inset 0 0 0 3px #7a441e,
+    inset 0 0 0 2px var(--sdv-pill-hi),
+    inset 0 0 0 3px var(--sdv-pill-lo),
     0 3px 0 rgba(43, 22, 12, 0.35);
 }
 
 /* Inset parchment panel / card */
 .sdv-card {
-  background-color: #fff4d8;
-  border: 2px solid #7a441e;
+  background-color: var(--sdv-card-bg);
+  border: 2px solid var(--sdv-pill-lo);
   border-radius: 3px;
   box-shadow:
     inset 2px 2px 0 #ffffff,
-    inset -2px -2px 0 #e3c185;
+    inset -2px -2px 0 var(--sdv-card-shadow);
 }
 
 .sdv-card-active {
-  background-color: #ffe8a3;
-  border: 2px solid #3b1e0e;
+  background-color: var(--sdv-card-active-bg);
+  border: 2px solid var(--sdv-ink);
   border-radius: 3px;
   box-shadow:
-    inset 2px 2px 0 #fff7d6,
-    inset -2px -2px 0 #d69c42;
+    inset 2px 2px 0 var(--sdv-card-active-hi),
+    inset -2px -2px 0 var(--sdv-card-active-lo);
 }
 
 /* Classic 16-bit tactile button */
 .sdv-btn {
-  background-color: #eed19b;
-  color: #3b1e0e;
-  border: 2px solid #3b1e0e;
+  background-color: var(--sdv-btn-bg);
+  color: var(--sdv-ink);
+  border: 2px solid var(--sdv-ink);
   border-radius: 3px;
   box-shadow:
-    inset 2px 2px 0 #fff4d8,
-    inset -2px -2px 0 #b87e3c;
+    inset 2px 2px 0 var(--sdv-card-bg),
+    inset -2px -2px 0 var(--sdv-btn-lo);
   transition: transform 60ms ease, background-color 80ms ease;
 }
 
 .sdv-btn:hover {
-  background-color: #f7dfad;
+  background-color: var(--sdv-btn-hover);
 }
 
 .sdv-btn:active {
   transform: translateY(1px);
   box-shadow:
-    inset 2px 2px 0 #b87e3c,
-    inset -1px -1px 0 #fff4d8;
+    inset 2px 2px 0 var(--sdv-btn-lo),
+    inset -1px -1px 0 var(--sdv-card-bg);
 }
 
 /* Primary Stardew leaf-green action button */
 .sdv-btn-green {
-  background-color: #5b9e38;
+  background-color: var(--sdv-btn-green-bg);
   color: #fffbeb;
-  border: 2px solid #264215;
+  border: 2px solid var(--sdv-btn-green-border);
   border-radius: 3px;
   box-shadow:
-    inset 2px 2px 0 #8ad158,
-    inset -2px -2px 0 #39691f;
+    inset 2px 2px 0 var(--sdv-btn-green-hi),
+    inset -2px -2px 0 var(--sdv-btn-green-lo);
   transition: transform 60ms ease, background-color 80ms ease;
 }
 
 .sdv-btn-green:hover {
-  background-color: #6ab043;
+  background-color: var(--sdv-btn-green-hover);
 }
 
 .sdv-btn-green:active {
   transform: translateY(1px);
   box-shadow:
-    inset 2px 2px 0 #39691f,
-    inset -1px -1px 0 #8ad158;
+    inset 2px 2px 0 var(--sdv-btn-green-lo),
+    inset -1px -1px 0 var(--sdv-btn-green-hi);
 }
 
 /* Wood header bar */
 .sdv-header {
-  background-color: #b56f36;
+  background-color: var(--sdv-header-bg);
   color: #fff6dc;
-  border-bottom: 3px solid #3b1e0e;
+  border-bottom: 3px solid var(--sdv-ink);
   box-shadow:
-    inset 0 2px 0 #db9a54,
-    inset 0 -2px 0 #7a441e;
+    inset 0 2px 0 var(--sdv-header-hi),
+    inset 0 -2px 0 var(--sdv-header-lo);
 }
 
 /* Inset parchment text input */
 .sdv-input {
-  background-color: #fff8e6;
-  color: #3b1e0e;
-  border: 2px solid #6b3b1e;
+  background-color: var(--sdv-input-bg);
+  color: var(--sdv-ink);
+  border: 2px solid var(--sdv-input-border);
   border-radius: 3px;
-  box-shadow: inset 2px 2px 0 #e6cc98;
+  box-shadow: inset 2px 2px 0 var(--sdv-input-shadow);
 }
 
 .sdv-input:focus {
-  border-color: #3b1e0e;
+  border-color: var(--sdv-ink);
   background-color: #ffffff;
 }
 
@@ -138,21 +174,21 @@
 /* Pixel-styled warm wooden scrollbar */
 .famon-scroll {
   scrollbar-width: thin;
-  scrollbar-color: #a4632f #e5c68f;
+  scrollbar-color: var(--sdv-scroll-thumb) var(--sdv-scroll-track);
 }
 .famon-scroll::-webkit-scrollbar {
   width: 8px;
 }
 .famon-scroll::-webkit-scrollbar-track {
-  background: #e5c68f;
-  border-left: 2px solid #8c5527;
+  background: var(--sdv-scroll-track);
+  border-left: 2px solid var(--sdv-scroll-border);
 }
 .famon-scroll::-webkit-scrollbar-thumb {
-  background: #a4632f;
-  border: 2px solid #3b1e0e;
+  background: var(--sdv-scroll-thumb);
+  border: 2px solid var(--sdv-ink);
 }
 .famon-scroll::-webkit-scrollbar-thumb:hover {
-  background: #bd773c;
+  background: var(--sdv-scroll-thumb-hover);
 }
 
 /* Centered responsive stage container used only in browser (non-Tauri) mode */
@@ -170,7 +206,7 @@
   -webkit-appearance: none;
   appearance: none;
   height: 10px;
-  border: 2px solid #3b1e0e;
+  border: 2px solid var(--sdv-ink);
   border-radius: 2px;
   outline: none;
   cursor: pointer;
@@ -182,27 +218,27 @@
   appearance: none;
   width: 12px;
   height: 16px;
-  background: #fff4d8;
-  border: 2px solid #3b1e0e;
+  background: var(--sdv-card-bg);
+  border: 2px solid var(--sdv-ink);
   border-radius: 2px;
   box-shadow:
     inset 1px 1px 0 #ffffff,
-    inset -1px -1px 0 #c88642;
+    inset -1px -1px 0 var(--sdv-pill-hi);
   cursor: pointer;
 }
 
 .sdv-range::-webkit-slider-thumb:hover {
-  background: #ffe8a3;
+  background: var(--sdv-card-active-bg);
 }
 
 .sdv-range::-moz-range-thumb {
   width: 12px;
   height: 16px;
-  background: #fff4d8;
-  border: 2px solid #3b1e0e;
+  background: var(--sdv-card-bg);
+  border: 2px solid var(--sdv-ink);
   border-radius: 2px;
   box-shadow:
     inset 1px 1px 0 #ffffff,
-    inset -1px -1px 0 #c88642;
+    inset -1px -1px 0 var(--sdv-pill-hi);
   cursor: pointer;
 }

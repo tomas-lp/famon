@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ColorblindFilterDefs } from './components/ColorblindFilterDefs';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { IsometricCanvas } from './components/IsometricCanvas';
 import { ExpandedPanel } from './components/ExpandedPanel';
 import { LoginScreen } from './components/LoginScreen';
 import { UpdateBanner } from './components/UpdateBanner';
 import { useAppUpdater } from './hooks/useAppUpdater';
 import {
-  getColorblindFilterCss,
+  applyUiColorblindPalette,
   loadColorblindMode,
   saveColorblindMode,
   type ColorblindMode,
@@ -241,20 +240,8 @@ export default function App() {
 
   useEffect(() => {
     saveColorblindMode(colorblindMode);
+    applyUiColorblindPalette(colorblindMode);
   }, [colorblindMode]);
-
-  const colorblindFilter = getColorblindFilterCss(colorblindMode);
-  const wrapWithColorFilter = (content: ReactNode) => (
-    <>
-      <ColorblindFilterDefs />
-      <div
-        className="w-full h-full bg-transparent"
-        style={colorblindFilter ? { filter: colorblindFilter } : undefined}
-      >
-        {content}
-      </div>
-    </>
-  );
 
   const applyDetectedActivity = useCallback((act: SystemActivity) => {
     if (privacyPausedRef.current || selfManualRef.current) return;
@@ -611,7 +598,7 @@ export default function App() {
   // ── LOADING SESSION ──
   if (authStatus === 'loading') {
     const isUpdating = updater.status === 'downloading' || updater.status === 'installing';
-    return wrapWithColorFilter(
+    return (
       <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-transparent">
         <div className="px-4 py-2 sdv-pill flex items-center gap-2">
           <span className="w-2 h-2 bg-[#5b9e38] border border-[#264215]" />
@@ -634,7 +621,7 @@ export default function App() {
             </div>
           </div>
         )}
-      </div>,
+      </div>
     );
   }
 
@@ -648,19 +635,16 @@ export default function App() {
         updater={updater}
       />
     );
-    return wrapWithColorFilter(
-      webStageLayout ? (
-        <div className="famon-web-viewport">
-          <div
-            style={{ width: webStageLayout.width, height: webStageLayout.height }}
-            className="shrink-0"
-          >
-            {loginView}
-          </div>
+    if (!webStageLayout) return loginView;
+    return (
+      <div className="famon-web-viewport">
+        <div
+          style={{ width: webStageLayout.width, height: webStageLayout.height }}
+          className="shrink-0"
+        >
+          {loginView}
         </div>
-      ) : (
-        loginView
-      ),
+      </div>
     );
   }
 
@@ -690,25 +674,23 @@ export default function App() {
           expanded={false}
           members={members}
           selectedMemberId={selectedMemberId}
+          colorblindMode={colorblindMode}
           onSelectMember={setSelectedMemberId}
           onTileClick={() => {}}
           onExpandWidget={() => void handleToggleExpand(true)}
         />
       </div>
     );
-    return wrapWithColorFilter(
-      webStageLayout ? (
-        <div className="famon-web-viewport">
-          <div
-            style={{ width: webStageLayout.width, height: webStageLayout.height }}
-            className="shrink-0"
-          >
-            {compactView}
-          </div>
+    if (!webStageLayout) return compactView;
+    return (
+      <div className="famon-web-viewport">
+        <div
+          style={{ width: webStageLayout.width, height: webStageLayout.height }}
+          className="shrink-0"
+        >
+          {compactView}
         </div>
-      ) : (
-        compactView
-      ),
+      </div>
     );
   }
 
@@ -831,12 +813,13 @@ export default function App() {
         <UpdateBanner updater={updater} variant="bar" />
 
         <div className="flex-1 min-h-0 flex">
-          <div className="flex-1 min-w-0 flex flex-col relative bg-[#efe0b8]">
+          <div className="flex-1 min-w-0 flex flex-col relative bg-[var(--sdv-canvas-bg)]">
             <div className="flex-1 min-h-0 relative">
               <IsometricCanvas
                 expanded={true}
                 members={members}
                 selectedMemberId={selectedMemberId}
+                colorblindMode={colorblindMode}
                 onSelectMember={setSelectedMemberId}
                 onTileClick={(pos) => setSelfTargetPos(pos)}
                 onExpandWidget={() => {}}
@@ -891,18 +874,15 @@ export default function App() {
     </div>
   );
 
-  return wrapWithColorFilter(
-    webStageLayout ? (
-      <div className="famon-web-viewport">
-        <div
-          style={{ width: webStageLayout.width, height: webStageLayout.height }}
-          className="shrink-0"
-        >
-          {expandedView}
-        </div>
+  if (!webStageLayout) return expandedView;
+  return (
+    <div className="famon-web-viewport">
+      <div
+        style={{ width: webStageLayout.width, height: webStageLayout.height }}
+        className="shrink-0"
+      >
+        {expandedView}
       </div>
-    ) : (
-      expandedView
-    ),
+    </div>
   );
 }

@@ -1,4 +1,13 @@
-import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js';
+import {
+  Application,
+  ColorMatrixFilter,
+  Container,
+  Graphics,
+  Sprite,
+  Text,
+  TextStyle,
+  Texture,
+} from 'pixi.js';
 import coffeeSvg from 'pixelarticons/svg/coffee.svg?raw';
 import gamepadSvg from 'pixelarticons/svg/gamepad.svg?raw';
 import moonSvg from 'pixelarticons/svg/moon.svg?raw';
@@ -34,6 +43,10 @@ import {
   loadStardewSprites,
   subscribeStardewSpritesLoaded,
 } from './stardewSprites';
+import {
+  getDaltonizationColorMatrix,
+  type ColorblindMode,
+} from '../lib/colorAccessibility';
 import {
   ACTIVITY_META,
   avatarCacheKey,
@@ -165,6 +178,8 @@ export class HouseEngine {
   private lastHitboxKey = '';
   private currentResolution = 1;
   private dprCleanup: (() => void) | null = null;
+  private colorblindMode: ColorblindMode = 'none';
+  private colorblindFilter: ColorMatrixFilter | null = null;
 
   constructor(callbacks: HouseEngineCallbacks = {}) {
     this.app = new Application();
@@ -299,6 +314,7 @@ export class HouseEngine {
 
     this.layoutWorld();
     this.initialized = true;
+    this.applyColorblindFilter();
 
     if (this.pendingMembers) {
       const queued = this.pendingMembers;
@@ -322,7 +338,45 @@ export class HouseEngine {
     } else {
       this.app.renderer.resize(this.width, this.height);
     }
+    if (this.colorblindFilter) {
+      this.colorblindFilter.resolution = this.currentResolution;
+      this.app.stage.filterArea = this.app.screen;
+    }
     this.layoutWorld();
+  }
+
+  setColorblindMode(mode: ColorblindMode): void {
+    if (this.colorblindMode === mode && (mode === 'none') === (this.colorblindFilter === null)) {
+      return;
+    }
+    this.colorblindMode = mode;
+    if (!this.initialized || this.destroyed || !this.app.renderer) return;
+    this.applyColorblindFilter();
+  }
+
+  private applyColorblindFilter(): void {
+    if (this.destroyed || !this.app.renderer) return;
+    if (this.colorblindFilter) {
+      this.app.stage.filters = null;
+      this.colorblindFilter.destroy();
+      this.colorblindFilter = null;
+    }
+
+    const matrix = getDaltonizationColorMatrix(this.colorblindMode);
+    if (!matrix) {
+      this.app.stage.filters = null;
+      this.app.stage.filterArea = undefined;
+      return;
+    }
+
+    const filter = new ColorMatrixFilter({
+      resolution: this.currentResolution,
+      antialias: 'off',
+    });
+    filter.matrix = matrix;
+    this.colorblindFilter = filter;
+    this.app.stage.filterArea = this.app.screen;
+    this.app.stage.filters = [filter];
   }
 
   private layoutWorld(): void {
@@ -743,6 +797,11 @@ export class HouseEngine {
     this.unsubscribeSprites = null;
     this.dprCleanup?.();
     this.dprCleanup = null;
+    if (this.colorblindFilter) {
+      this.app.stage.filters = null;
+      this.colorblindFilter.destroy();
+      this.colorblindFilter = null;
+    }
     this.entities.clear();
     for (const tex of this.thoughtTextures.values()) tex.destroy(true);
     this.thoughtTextures.clear();
