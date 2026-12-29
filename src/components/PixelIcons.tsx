@@ -3,7 +3,6 @@ import usersSvg from 'pixelarticons/svg/users.svg?raw';
 import chatSvg from 'pixelarticons/svg/message-text.svg?raw';
 import userSvg from 'pixelarticons/svg/user.svg?raw';
 import gearSvg from 'pixelarticons/svg/settings-cog.svg?raw';
-import pinSvg from 'pixelarticons/svg/map-pin.svg?raw';
 import eyeSvg from 'pixelarticons/svg/eye.svg?raw';
 import eyeOffSvg from 'pixelarticons/svg/eye-off.svg?raw';
 import collapseSvg from 'pixelarticons/svg/collapse.svg?raw';
@@ -46,13 +45,25 @@ function normalizeSvg(raw: string): string {
   );
 }
 
+const PIN_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="currentColor" viewBox="0 0 24 24">' +
+  '<path d="M6 2h12v2H6zM8 4h2v6H8zm6 0h2v6h-2zM6 10h2v2H6zm10 0h2v2h-2zM4 12h16v2H4zm7 2h2v8h-2z"/>' +
+  '</svg>';
+
+const PIN_OFF_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="currentColor" viewBox="0 0 24 24">' +
+  '<path d="M6 2h12v2H6zM8 4h2v3H8zm6 0h2v6h-2zM6 10h2v2H6zm10 0h2v2h-2zM4 12h8v2H4zm12 0h4v2h-4zm-5 2h2v8h-2z"/>' +
+  '<path d="M2 2h2v2H2zm2 2h2v2H4zm2 2h2v2H6zm2 2h2v2H8zm2 2h2v2h-2zm2 2h2v2h-2zm2 2h2v2h-2zm2 2h2v2h-2zm2 2h2v2h-2zm2 2h2v2h-2z"/>' +
+  '</svg>';
+
 const ICONS = {
   home: normalizeSvg(homeSvg),
   users: normalizeSvg(usersSvg),
   chat: normalizeSvg(chatSvg),
   avatar: normalizeSvg(userSvg),
   gear: normalizeSvg(gearSvg),
-  pin: normalizeSvg(pinSvg),
+  pin: normalizeSvg(PIN_SVG),
+  pinOff: normalizeSvg(PIN_OFF_SVG),
   eye: normalizeSvg(eyeSvg),
   eyeOff: normalizeSvg(eyeOffSvg),
   collapse: normalizeSvg(collapseSvg),
@@ -158,7 +169,7 @@ export function PxPin({ className }: IconProps) {
   return <RawIcon html={ICONS.pin} className={className} />;
 }
 export function PxPinOff({ className = 'w-4 h-4' }: IconProps) {
-  return <RawIcon html={ICONS.pin} className={`opacity-45 ${className}`} />;
+  return <RawIcon html={ICONS.pinOff} className={`opacity-65 ${className}`} />;
 }
 export function PxShield({ className }: IconProps) {
   return <RawIcon html={ICONS.eye} className={className} />;
